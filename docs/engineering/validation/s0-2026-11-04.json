@@ -1,0 +1,215 @@
+{
+  "createdAt": "2026-11-04T12:04:08.802427+00:00",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "architecture": "arm64",
+  "ffmpeg": "ffmpeg version 8.1.1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "fontSha256": "68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5",
+  "cases": [
+    {
+      "name": "cfr-original",
+      "sourceOriginUs": 0,
+      "sourceVariableFrameRate": false,
+      "audioReplaced": false,
+      "visualSeconds": [
+        0.766667,
+        2.766667,
+        4.766667
+      ],
+      "audioSeconds": [
+        0.75,
+        2.75,
+        4.75
+      ],
+      "audioMinusVideoMs": [
+        -16.666999999999987,
+        -16.666999999999987,
+        -16.666999999999987
+      ],
+      "maxAbsOffsetMs": 16.666999999999987,
+      "frameToleranceMs": 40,
+      "audioPulseClockErrorMs": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pulseFrequenciesHz": [
+        600.0,
+        600.0,
+        600.2501042100876
+      ],
+      "durationSeconds": 6.0
+    },
+    {
+      "name": "shifted-original",
+      "sourceOriginUs": 5000000,
+      "sourceVariableFrameRate": false,
+      "audioReplaced": false,
+      "visualSeconds": [
+        0.766667,
+        2.766667,
+        4.766667
+      ],
+      "audioSeconds": [
+        0.75,
+        2.75,
+        4.75
+      ],
+      "audioMinusVideoMs": [
+        -16.666999999999987,
+        -16.666999999999987,
+        -16.666999999999987
+      ],
+      "maxAbsOffsetMs": 16.666999999999987,
+      "frameToleranceMs": 40,
+      "audioPulseClockErrorMs": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pulseFrequenciesHz": [
+        600.0,
+        600.0,
+        600.2501042100876
+      ],
+      "durationSeconds": 6.0
+    },
+    {
+      "name": "shifted-vfr-replacement",
+      "sourceOriginUs": 5000000,
+      "sourceVariableFrameRate": true,
+      "audioReplaced": true,
+      "visualSeconds": [
+        0.766667,
+        2.766667,
+        4.8
+      ],
+      "audioSeconds": [
+        0.75,
+        2.75,
+        4.75
+      ],
+      "audioMinusVideoMs": [
+        -16.666999999999987,
+        -16.666999999999987,
+        -49.99999999999982
+      ],
+      "maxAbsOffsetMs": 49.99999999999982,
+      "frameToleranceMs": 66.6670000000007,
+      "audioPulseClockErrorMs": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "pulseFrequenciesHz": [
+        1200.0,
+        1200.0,
+        1200.500208420175
+      ],
+      "durationSeconds": 5.966
+    }
+  ],
+  "limitations": [
+    "Synthetic pulses, not song separation/alignment quality",
+    "Local development environment, not a clean Mac",
+    "No signed desktop app"
+  ],
+  "renderParity": [
+    {
+      "cue": "cue-0",
+      "timeMs": 1000,
+      "textMaskIoU": 1.0,
+      "directBounds": [
+        340,
+        446,
+        621,
+        498
+      ],
+      "ffmpegBounds": [
+        340,
+        446,
+        621,
+        498
+      ]
+    },
+    {
+      "cue": "cue-1",
+      "timeMs": 3000,
+      "textMaskIoU": 1.0,
+      "directBounds": [
+        331,
+        447,
+        630,
+        498
+      ],
+      "ffmpegBounds": [
+        331,
+        447,
+        630,
+        498
+      ]
+    },
+    {
+      "cue": "cue-2",
+      "timeMs": 5000,
+      "textMaskIoU": 1.0,
+      "directBounds": [
+        310,
+        377,
+        650,
+        498
+      ],
+      "ffmpegBounds": [
+        310,
+        377,
+        650,
+        498
+      ]
+    }
+  ],
+  "bundleAudit": {
+    "machOBinaries": 63,
+    "externalBuildMachineDependencies": [],
+    "externalBuildMachineSearchPaths": [],
+    "invalidCodeSignatures": [],
+    "bundleBytes": 356769995,
+    "limitations": [
+      "Static linkage/signature audit on the build host",
+      "Ad-hoc signature is not Developer ID signing or notarization",
+      "Not a clean macOS installation test"
+    ]
+  },
+  "unitTests": {
+    "passed": 11,
+    "command": ".venv/bin/python -m pytest -q"
+  },
+  "hardwareEncoder": {
+    "name": "h264_videotoolbox",
+    "result": "passed outside exec sandbox",
+    "sandboxFailureCode": -12908,
+    "durationSeconds": 6.0,
+    "audioPulseClockErrorMs": [
+      0,
+      0,
+      0
+    ]
+  },
+  "sourceHashes": {
+    "engine/kana_engine/__init__.py": "254dae2bef79f70f520ba19c7ffc563e4306a919441a8a63df2a7fd30eadad46",
+    "engine/kana_engine/ass.py": "3a8990148057a858bc80770e125da748e20fa8efc1600f94c14f6621f3ef082c",
+    "engine/kana_engine/cli.py": "d665530bf664013a9c0b1bb8ba802d1a3546d48586d5d9b442fe874b21b78eaa",
+    "engine/kana_engine/errors.py": "a24d984fe481c4bb64979469e3a0d26a1f86fe2c13aace26f28672afe062969a",
+    "engine/kana_engine/layout.py": "956dacbc666035a3939aa056ab6205630763c46d7b0448f71d45b75a82cc4b27",
+    "engine/kana_engine/media.py": "99d80ff6b463d166b7a80bc5c17aaa0376509f1a12addc1d91909395cd9a2716",
+    "engine/kana_engine/project.py": "58fdc24f20e357ea24e947fa127b7458632fa265bf49641f5257876d17347a7f",
+    "engine/kana_engine/readings.py": "b3ea75694134fe8470f6c316a741d74516b6408d3d8d7b90f11fef31f8c22963",
+    "engine/kana_engine/runtime.py": "aac2a79598e8bd8147e987669482fbdd64db37bc85d629c2a0e4960c2c71b5e9",
+    "pyproject.toml": "d67f4eae848e67ec39c15eee14cc04ffa2a45629f7d7fd731b28a72f5f729ddc",
+    "requirements-dev.lock": "3825a47a38c301bcc355afd246d1d3a41abdef2c648c07360ab22a8d62ddd3fc",
+    "scripts/audit_bundle.py": "76049c7c3ffd987a60d64ef5d32225e4c0426548afd9c7033f4cbc9babb2c828",
+    "scripts/build_engine.py": "7afd6a77dc661f1f242796e5028240164ee09b96b97943594ac5cc4ac668eaeb",
+    "scripts/check_render_parity.py": "54d028c27057465b37045b33ab286975277e3a471a9ecfd43d51408d20503edf",
+    "scripts/engine_entry.py": "91967c1b1bb0a906c0d5d1ae64efae4afa63393bce52e65492593ee8d1223664",
+    "scripts/validate_s0.py": "9d3fd6739f8e6520c21a70ec831a0d8eb8cd3c198d1b80c7674163e9d5121bb7",
+    "tests/test_engine.py": "ebc362a85e02635d87939ab89c6e2cbd6f4b4d31209af0ef82c0e165ca0f047f"
+  }
+}

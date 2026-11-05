@@ -1,0 +1,132 @@
+"""Audio-only Japanese ASR spike; no video frames, lyrics or prompt input."""
+import argparse
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import time
+
+import numpy as np
+
+from kana_engine.project import digest
+from kana_engine.runtime import executable, run
+
+
+def srt_time(seconds):
+    milliseconds = round(seconds * 1000)
+    seconds, milliseconds = divmod(milliseconds, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02},{milliseconds:03}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("audio", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--model", default="mlx-community/whisper-large-v3-turbo")
+    parser.add_argument("--cache", type=Path, default=Path(".local/models/asr"))
+    parser.add_argument("--download-model", action="store_true", help="Allow initial model download; inference stays local")
+    parser.add_argument("--trim-quiet-edges", action="store_true", help="Experimental: trim only quiet outer edges using audio RMS, retain timeline offsets")
+    args = parser.parse_args()
+    if not args.audio.is_file():
+        parser.error("Audio input does not exist")
+    args.output.mkdir(parents=True, exist_ok=False)
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+    os.environ.setdefault("HF_HOME", str(args.cache.resolve()))
+    from huggingface_hub import snapshot_download
+
+    started = time.monotonic()
+    local_model = Path(args.model)
+    if not local_model.is_dir():
+        local_model = Path(snapshot_download(
+            repo_id=args.model, cache_dir=str(args.cache.resolve()),
+            allow_patterns=["config.json", "weights.safetensors", "weights.npz"],
+            local_files_only=not args.download_model,
+        ))
+    manifest = {p.name: digest(p) for p in local_model.iterdir() if p.is_file()}
+    prepared = time.monotonic()
+    # Decode only the first audio track. The inference API receives a PCM array,
+    # so neither source filename, visual text nor previous lyrics reach Whisper.
+    raw = run([executable("ffmpeg"), "-v", "error", "-nostdin", "-i", str(args.audio.resolve()),
+               "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
+    pcm = np.frombuffer(raw, dtype="<f4").copy()
+    if not len(pcm) or not np.isfinite(pcm).all():
+        raise ValueError("Audio is empty or contains non-finite samples")
+    source_samples = len(pcm)
+    offset_samples = 0
+    trim = None
+    if args.trim_quiet_edges:
+        # This is a recorded, opt-in heuristic, not speech/singing detection.
+        # Preserve all internal gaps; keep 1 second of padding at both edges.
+        block = 1600
+        rms = np.array([np.sqrt(np.mean(pcm[i:i+block]**2)) for i in range(0, len(pcm), block)])
+        active = np.flatnonzero(rms > 10**(-45/20))
+        if not len(active):
+            raise ValueError("No audio above the experimental edge threshold; keep original audio for review")
+        offset_samples = max(0, int(active[0])*block - 16000)
+        end_sample = min(len(pcm), (int(active[-1])+1)*block + 16000)
+        pcm = pcm[offset_samples:end_sample]
+        trim = {"method": "outer-rms-only", "thresholdDbfs": -45, "blockMs": 100,
+                "paddingSeconds": 1, "startSample": offset_samples, "endSample": end_sample,
+                "internalGapsPreserved": True}
+    from mlx_whisper import transcribe
+    import mlx.core as mx
+
+    options = {"language": "ja", "task": "transcribe", "condition_on_previous_text": False,
+               "initial_prompt": None, "word_timestamps": True, "temperature": 0.0,
+               "fp16": True, "verbose": False}
+    inference_started = time.monotonic()
+    result = transcribe(pcm, path_or_hf_repo=str(local_model), **options)
+    finished = time.monotonic()
+    (args.output / "raw-model.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    if offset_samples:
+        for segment in result["segments"]:
+            segment["start"] += offset_samples/16000
+            segment["end"] += offset_samples/16000
+            for word in segment.get("words", []):
+                word["start"] += offset_samples/16000
+                word["end"] += offset_samples/16000
+    (args.output / "raw.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+    duration = source_samples / 16000
+    candidates = []
+    for segment in result["segments"]:
+        start, end = float(segment["start"]), float(segment["end"])
+        issues = ["asr-text-needs-review", "asr-timing-not-forced-alignment"]
+        if not 0 <= start < end <= duration:
+            issues.append("invalid-time-range")
+        if segment.get("avg_logprob", 0) < -1:
+            issues.append("low-model-logprob")
+        if segment.get("no_speech_prob", 0) > .6:
+            issues.append("possible-non-vocal-text")
+        candidates.append({"id": f"asr-{segment['id']}", "surface": segment["text"].strip(),
+                           "startUs": round(start*1e6), "endUs": round(end*1e6),
+                           "source": "asr", "confirmed": False, "issues": issues,
+                           "scores": {key: segment.get(key) for key in ("avg_logprob", "no_speech_prob", "compression_ratio")}})
+    (args.output / "candidates.json").write_text(json.dumps(candidates, ensure_ascii=False, indent=2) + "\n")
+    (args.output / "lyrics.txt").write_text("\n".join(c["surface"] for c in candidates) + "\n")
+    # Keep raw results regardless of invalid model timing. Do not silently
+    # repair or omit invalid segments when producing an exportable sidecar.
+    valid_times = all("invalid-time-range" not in c["issues"] for c in candidates)
+    if valid_times:
+        (args.output / "draft.srt").write_text("\n\n".join(
+            f"{i+1}\n{srt_time(c['startUs']/1e6)} --> {srt_time(c['endUs']/1e6)}\n{c['surface']}"
+            for i, c in enumerate(candidates)) + "\n")
+    report = {"provider": "mlx-whisper", "providerVersion": version("mlx-whisper"),
+              "mlxVersion": version("mlx"), "device": str(mx.default_device()),
+              "model": args.model, "modelRevision": local_model.name, "modelFiles": manifest,
+              "inputSha256": digest(args.audio), "durationSeconds": duration,
+              "pcmSampleRate": 16000, "pcmSamples": source_samples,
+              "inferenceSamples": len(pcm), "edgeTrim": trim,
+              "modelPreparationSeconds": prepared-started,
+              "inferenceSeconds": finished-inference_started,
+              "options": options, "segments": len(candidates),
+              "srtWritten": valid_times, "frameOrLyricInput": False,
+              "status": "unreviewed-draft", "peakMemoryBytes": mx.get_peak_memory()}
+    (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

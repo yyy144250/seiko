@@ -1,0 +1,41 @@
+export type Profile = {id: string; name: string; baseUrl: string; model: string; kind: 'text' | 'audio'; hasKey: boolean};
+export type Candidate = {id: string; text: string; source: 'model' | 'asr'; baseDigest?: string; createdAt: string; details: {evidence?: string; model?: string; profile?: Profile; videoName?: string; videoId?: string}};
+export type MediaMetadata = {durationUs: number; width: number; height: number; videoCodec: string; audioCodec: string | null; channels: number | null; sampleRate: number | null; byteSize: number; sha256: string};
+export type GenerationOptions = {align: boolean; audio: 'separate' | 'original'; model: string};
+export type GenerationPhase = {id: string; label: string; status: string; message?: string};
+export type GeneratedLine = {id: string; surface: string; paragraphBreakBefore: boolean; readings?: {start: number; end: number; reading: string}[]; timing?: {startUs: number; endUs: number; valid: boolean; issues: string[]}};
+export type Generation = {id: string; videoId: string; videoName: string; textDigest: string; status: string; options: GenerationOptions; phases: GenerationPhase[]; lines: GeneratedLine[]; artifacts: {name: string; relativePath: string}[]; error?: string};
+export type ReviewLine = {id:string;surface:string;paragraphBreakBefore:boolean;readings:{start:number;end:number;reading:string}[];startUs:number|null;endUs:number|null;confirmed:boolean};
+export type Review = {generationId:string;revision:number;mode:'ruby'|'parentheses';audio:'original'|'instrumental';leadInMs?:number;lines:ReviewLine[]};
+export type ReviewMedia = {video:string;instrumental?:string;vocals?:string};
+export type ExportRecord = {generationId:string;revision:number;name:string};
+export type Workspace = {version: number; revision: number; title: string; text: string; source: string; video: {id: string; name: string; metadata?: MediaMetadata} | null; profiles: Profile[]; candidates: Candidate[]; generation?: Generation | null; review?:Review;exportRecord?:ExportRecord|null};
+type Result<T> = {ok: true; value: T} | {ok: false; error: string};
+export type ProfileInput = {id?: string; name: string; baseUrl: string; model: string; kind: 'text' | 'audio'; apiKey: string; clearKey?: boolean};
+export interface KanaAPI {
+  load(): Promise<Result<Workspace>>;
+  saveDraft(value: {revision: number; text: string; title: string; source: string}): Promise<Result<Workspace>>;
+  importText(): Promise<Result<string | null>>;
+  chooseVideo(): Promise<Result<Workspace['video']>>;
+  inspectVideo(): Promise<Result<Workspace['video']>>;
+  startGeneration(value: {videoId: string; revision: number; text: string; options: GenerationOptions}): Promise<Result<Generation>>;
+  revealGeneration(value: {id: string}): Promise<Result<boolean>>;
+  openReview(value:{generationId:string}):Promise<Result<Review>>;
+  saveReview(value:Review):Promise<Result<Review>>;
+  reviewMedia(value:{generationId:string}):Promise<Result<ReviewMedia>>;
+  exportReview(value:{generationId:string;revision:number;allowUnreviewed:boolean}):Promise<Result<ExportRecord|null>>;
+  revealExport():Promise<Result<boolean>>;
+  onGeneration(handler: (value: Generation) => void): () => void;
+  saveProfile(value: ProfileInput): Promise<Result<Profile[]>>;
+  generate(value: {profileId: string; title: string; instructions: string; text: string}): Promise<Result<Candidate>>;
+  transcribe(value: {videoId: string; profileId: string; localModel: string; text: string; allowAudioUpload: boolean}): Promise<Result<Candidate>>;
+  cancel(): Promise<Result<boolean>>;
+  exportText(value: {text: string}): Promise<Result<boolean>>;
+  onProgress(handler: (text: string) => void): () => void;
+}
+declare global { interface Window {kana?: KanaAPI} }
+export async function unwrap<T>(promise: Promise<Result<T>>) {
+  const result = await promise;
+  if (!result.ok) throw new Error(result.error);
+  return result.value;
+}

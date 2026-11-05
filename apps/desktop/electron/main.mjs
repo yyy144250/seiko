@@ -1,0 +1,317 @@
+import { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, Menu, protocol } from 'electron';
+import { readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { runPython as executePython } from './python-runner.mjs';
+import { generateArtifacts, generationOptions, publicGeneration } from './generation.mjs';
+import { cleanText, lyricLines, validateProfile, publicProfile, textDigest } from './domain.mjs';
+import { requestModel } from './model-client.mjs';
+import { openReview, validateReview, requireExportable, requireCurrentGeneration } from './review.mjs';
+import { fileResponse } from './media-stream.mjs';
+
+protocol.registerSchemesAsPrivileged([{scheme:'seiko-media',privileges:{standard:true,secure:true,stream:true,supportFetchAPI:true}}]);
+const mediaTokens = new Map();
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '../../..');
+const storage = path.resolve(process.env.KANA_DESKTOP_DATA || path.join(root, '.local/desktop')); // development preview, separate from project.json
+mkdirSync(storage, {recursive: true, mode: 0o700});
+app.setPath('userData', storage);
+const uiUrl = pathToFileURL(path.join(here, '../ui/index.html')).href;
+let window, state = {version: 1, revision: 0, title: '', text: '', source: 'paste', video: null, profiles: [], candidates: []};
+let active = null, saving = Promise.resolve();
+const publicState = () => ({...state, reviewHistory:undefined, video: state.video ? {id: state.video.id, name: state.video.name, metadata: state.video.metadata} : null,
+  profiles: state.profiles.map(publicProfile), generation: publicGeneration(state.generation),
+  exportRecord: state.exportRecord ? {generationId:state.exportRecord.generationId,revision:state.exportRecord.revision,name:path.basename(state.exportRecord.path)} : null});
+async function persist() {
+  await mkdir(storage, {recursive: true});
+  const temp = path.join(storage, `state-${randomUUID()}.tmp`);
+  await writeFile(temp, JSON.stringify(state, null, 2), {mode: 0o600});
+  await rename(temp, path.join(storage, 'workspace.json'));
+}
+function transaction(fn) {
+  const next = saving.then(async () => {
+    const previous = structuredClone(state);
+    try { const result = await fn(); await persist(); return result; }
+    catch (e) { state = previous; throw e; }
+  });
+  saving = next.catch(() => {});
+  return next;
+}
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (event, value) => {
+    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== uiUrl) throw new Error('非法窗口请求');
+    try { return {ok: true, value: await fn(value)}; }
+    catch (error) { return {ok: false, error: error.message || '操作失败'}; }
+  });
+}
+function progress(message) { if (window && !window.isDestroyed()) window.webContents.send('job:progress', message); }
+async function runPython(script, args, signal = active.controller.signal) {
+  return executePython(root, script, args, signal);
+}
+async function task(fn) {
+  if (active) throw new Error('请等待当前任务完成或取消');
+  let finish;
+  active = {controller: new AbortController(), finished: new Promise(resolve => { finish = resolve; })};
+  try { return await fn(active.controller.signal); }
+  finally { active = null; progress(''); finish(); }
+}
+async function secret(profile) {
+  if (!profile.secret) return '';
+  if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('系统钥匙串不可用');
+  return (await safeStorage.decryptStringAsync(Buffer.from(profile.secret, 'base64'))).result;
+}
+async function candidate(text, source, baseText, details) {
+  const result = {id: randomUUID(), text, source, baseDigest: textDigest(baseText), createdAt: new Date().toISOString(), details};
+  await transaction(() => { state.candidates = [...state.candidates.slice(-9), result]; });
+  return result;
+}
+
+// Electron must finish evaluating the ES module before emitting ready.
+// Do not await app.whenReady() at module scope: that blocks startup.
+async function main() {
+await app.whenReady();
+protocol.handle('seiko-media', async request => {
+  const url=new URL(request.url);
+  const file=url.hostname==='asset' && !url.search && !url.hash ? mediaTokens.get(url.pathname.slice(1)) : null;
+  if(!file)return new Response(null,{status:404});
+  try { return await fileResponse(file,request); } catch { return new Response(null,{status:404}); }
+});
+// Preserve the historical Electron app identity for existing safeStorage keys.
+Menu.setApplicationMenu(Menu.buildFromTemplate([{label: 'seiko', submenu: [{label: '退出 seiko', role: 'quit'}]}, {label: '编辑', submenu: [{role: 'undo'}, {role: 'redo'}, {type: 'separator'}, {role: 'cut'}, {role: 'copy'}, {role: 'paste'}, {role: 'selectAll'}]}, {label: '窗口', submenu: [{role: 'minimize'}, {role: 'close'}]}]));
+try {
+  const data = JSON.parse(await readFile(path.join(storage, 'workspace.json'), 'utf8'));
+  if (data.version !== 1 || !Array.isArray(data.profiles) || !Array.isArray(data.candidates)) throw new Error('Unsupported workspace');
+  cleanText(data.text); state = data;
+  if (state.generation?.status === 'running') {
+    state.generation.status = 'interrupted';
+    for (const phase of state.generation.phases) if (['running', 'pending'].includes(phase.status)) phase.status = 'interrupted';
+    await persist();
+  }
+} catch (e) {
+  if (e.code !== 'ENOENT') {
+    dialog.showErrorBox('工作区无法读取', '现有工作区未被覆盖。请检查 .local/desktop/workspace.json 后重启。');
+    app.quit(); process.exit(1);
+  }
+}
+window = new BrowserWindow({width: 1260, height: 860, minWidth: 950, minHeight: 660,
+  title: 'seiko', backgroundColor: '#f7f8fa',
+  webPreferences: {preload: path.join(here, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true}});
+window.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
+window.webContents.on('will-navigate', (event, url) => { if (url !== uiUrl) event.preventDefault(); });
+window.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+window.webContents.on('will-prevent-unload', event => {
+  const answer = dialog.showMessageBoxSync(window, {type: 'question', buttons: ['返回工作区', '关闭并放弃未保存修改'],
+    defaultId: 0, cancelId: 0, message: '有未保存的修改或正在运行的任务', detail: '返回工作区可保存草稿或取消任务。'});
+  if (answer === 1) event.preventDefault();
+});
+handle('workspace:load', publicState);
+handle('draft:save', input => transaction(() => {
+  if (input.revision !== state.revision) throw new Error('工作区已更新，请重新载入后再保存');
+  state.text = cleanText(input.text); state.title = cleanText(input.title, 300);
+  state.source = ['paste', 'model', 'asr'].includes(input.source) ? input.source : 'paste';
+  state.revision += 1;
+  return publicState();
+}));
+handle('lyrics:import', async () => {
+  const result = await dialog.showOpenDialog(window, {properties: ['openFile'], filters: [{name: '歌词文本', extensions: ['txt']} ]});
+  if (result.canceled) return null;
+  if ((await stat(result.filePaths[0])).size > 400000) throw new Error('歌词文件过大');
+  return cleanText(await readFile(result.filePaths[0], 'utf8'));
+});
+handle('video:choose', async () => {
+  if (active) throw new Error('请先完成或取消正在运行的任务');
+  const result = await dialog.showOpenDialog(window, {properties: ['openFile'], filters: [{name: '视频', extensions: ['mp4', 'mov', 'm4v']}]});
+  if (result.canceled) return null;
+  return task(async signal => {
+    progress('正在检测视频和音轨…');
+    const metadata = JSON.parse(await runPython('inspect_media.py', [result.filePaths[0]], signal));
+    signal.throwIfAborted();
+    return transaction(() => {
+      state.video = {id: randomUUID(), name: path.basename(result.filePaths[0]), path: result.filePaths[0], metadata};
+      return publicState().video;
+    });
+  });
+});
+
+handle('video:inspect', () => task(async signal => {
+  if (!state.video) throw new Error('请先导入 MV');
+  const video = {...state.video};
+  progress('正在检测视频和音轨…');
+  const metadata = JSON.parse(await runPython('inspect_media.py', [video.path], signal));
+  signal.throwIfAborted();
+  return transaction(() => {
+    state.video = {...video, id: video.metadata?.sha256 && video.metadata.sha256 !== metadata.sha256 ? randomUUID() : video.id, metadata};
+    return publicState().video;
+  });
+}));
+handle('generation:start', input => task(async signal => {
+  if (!state.video || input.videoId !== state.video.id || input.revision !== state.revision || cleanText(input.text) !== state.text) throw new Error('素材或歌词已变化，请保存当前草稿后再生成');
+  const options = generationOptions(input.options);
+  const result = await generateArtifacts({root, storage, video: structuredClone(state.video), text: state.text, options, signal, runPython,
+    publish: async result => {
+      await transaction(() => { state.generation = result; });
+      if (!window.isDestroyed()) window.webContents.send('generation:progress', publicGeneration(result));
+      const current = result.phases.find(p => p.status === 'running');
+      progress(current ? current.label + '…' : '');
+    },
+  });
+  return publicGeneration(result);
+}));
+handle('generation:reveal', async input => {
+  if (!state.generation || input.id !== state.generation.id) throw new Error('生成记录不存在');
+  const directory = path.join(storage, 'generations', state.generation.id);
+  if (path.dirname(directory) !== path.join(storage, 'generations')) throw new Error('生成记录路径不正确');
+  await accessResult(directory);
+  shell.showItemInFolder(path.join(directory, 'result.json')); return true;
+});
+async function accessResult(directory) { await stat(path.join(directory, 'result.json')); }
+
+handle('review:open', input => transaction(() => {
+  if(active)throw new Error('请等待当前任务完成');
+  if(state.review) state.reviewHistory={...state.reviewHistory,[state.review.generationId]:state.review};
+  state.review=openReview(state,input.generationId);
+  return state.review;
+}));
+handle('review:save', input => transaction(() => {
+  if(active)throw new Error('请等待当前任务完成');
+  state.review=validateReview(state,input);
+  state.reviewHistory={...state.reviewHistory,[state.review.generationId]:state.review};
+  return state.review;
+}));
+handle('review:media', async input => {
+  const generation=requireCurrentGeneration(state,input.generationId);
+  mediaTokens.clear();
+  function grant(file,type) {
+    const token=randomUUID();mediaTokens.set(token,{path:file,type});
+    return `seiko-media://asset/${token}`;
+  }
+  const result={video:grant(state.video.path,state.video.path.toLowerCase().endsWith('.mov')?'video/quicktime':'video/mp4')};
+  for(const name of ['instrumental','vocals']) {
+    if(generation.artifacts.some(a=>a.name===name+'.wav')) {
+      const file=path.join(storage,'generations',generation.id,'stems',name+'.wav');
+      await stat(file);result[name]=grant(file,'audio/wav');
+    }
+  }
+  return result;
+});
+handle('review:export', input => task(async signal => {
+  const review=structuredClone(requireExportable(state,input));
+  const generation=structuredClone(state.generation), video=structuredClone(state.video);
+  const selected=await dialog.showSaveDialog(window,{defaultPath:'seiko-subtitles.mp4',filters:[{name:'字幕视频',extensions:['mp4']}]});
+  if(selected.canceled)return null;
+  signal.throwIfAborted();
+  const directory=path.join(storage,'exports',randomUUID());await mkdir(directory,{recursive:true});
+  const snapshot={video,review,generation:{id:generation.id,lines:generation.lines},title:state.title};
+  if(review.audio==='instrumental') {
+    snapshot.instrumental=path.join(storage,'generations',generation.id,'stems/instrumental.wav');
+    const report=JSON.parse(await readFile(path.join(storage,'generations',generation.id,'stems/report.json'),'utf8'));
+    snapshot.instrumentalSha256=report.artifacts.find(a=>a.file==='instrumental.wav')?.sha256;
+    if(!snapshot.instrumentalSha256)throw new Error('伴奏校验记录缺失，请重新生成');
+  }
+  const snapshotPath=path.join(directory,'snapshot.json');await writeFile(snapshotPath,JSON.stringify(snapshot,null,2),{mode:0o600});
+  progress('正在检查字幕并导出视频，完成前请保持应用打开…');
+  await runPython('export_review.py',[snapshotPath,selected.filePath],signal);
+  const record={generationId:generation.id,revision:review.revision,path:selected.filePath};
+  await transaction(()=>{state.exportRecord=record;});
+  return {generationId:generation.id,revision:review.revision,name:path.basename(selected.filePath)};
+}));
+handle('review:reveal-export', () => {
+  if(!state.exportRecord)throw new Error('尚未导出视频');
+  shell.showItemInFolder(state.exportRecord.path);return true;
+});
+
+handle('profile:save', input => transaction(async () => {
+  const value = validateProfile(input);
+  const old = state.profiles.find(p => p.id === value.id);
+  if (input.id && !old) throw new Error('模型配置不存在');
+  let encrypted = old?.baseUrl === value.baseUrl ? old.secret : undefined;
+  if (input.apiKey) {
+    const key = cleanText(input.apiKey, 8192).trim();
+    if (!await safeStorage.isAsyncEncryptionAvailable()) throw new Error('系统钥匙串不可用，密钥未保存');
+    encrypted = (await safeStorage.encryptStringAsync(key)).toString('base64');
+  }
+  if (input.clearKey === true) encrypted = undefined;
+  const profile = {...value, secret: encrypted};
+  state.profiles = [...state.profiles.filter(p => p.id !== value.id), profile];
+  return state.profiles.map(publicProfile);
+}));
+handle('model:generate', input => task(async signal => {
+  const profile = state.profiles.find(p => p.id === input.profileId && p.kind === 'text');
+  if (!profile) throw new Error('请先配置文本模型');
+  const text = cleanText(input.text);
+  progress('正在请求文本模型…');
+  const timeout = setTimeout(() => active?.controller.abort(), 120000);
+  try {
+    const result = await requestModel(profile, await secret(profile), {...input, text}, {signal});
+    if (signal.aborted) throw new Error('任务已取消或超时');
+    return await candidate(result, 'model', text, {profile: publicProfile(profile), evidence: text.trim() ? 'provided-text' : 'title-only-unverified'});
+  } finally { clearTimeout(timeout); }
+}));
+handle('audio:transcribe', input => task(async signal => {
+  if (!state.video || input.videoId !== state.video.id) throw new Error('请先导入视频');
+  const video = {...state.video};
+  const baseText = cleanText(input.text);
+  const job = path.join(storage, 'jobs', randomUUID());
+  await mkdir(job, {recursive: true});
+  progress('正在从视频提取音频…');
+  await runPython('prepare_audio.py', [video.path, path.join(job, 'prepared')]);
+  const audio = path.join(job, 'prepared/audio.wav');
+  if (signal.aborted) throw new Error('任务已取消');
+  if (input.profileId === 'local') {
+    if (!['mlx-community/whisper-large-v3-turbo', 'mlx-community/whisper-large-v3-mlx'].includes(input.localModel)) throw new Error('未知本地模型');
+    progress('本地模型正在识别日语演唱…');
+    await runPython('transcribe_local.py', [audio, path.join(job, 'asr'), '--model', input.localModel]);
+    const text = cleanText(await readFile(path.join(job, 'asr/lyrics.txt'), 'utf8'));
+    if (signal.aborted) throw new Error('任务已取消');
+    if (!text.trim()) throw new Error('本地模型没有识别出歌词，请尝试其他模型或粘贴歌词');
+    return candidate(text, 'asr', baseText,
+      {provider: 'mlx-whisper', model: input.localModel, jobId: path.basename(job), videoName: video.name, videoId: video.id});
+  }
+  const profile = state.profiles.find(p => p.id === input.profileId && p.kind === 'audio');
+  if (!profile || input.allowAudioUpload !== true) throw new Error('请明确选择音频服务并确认发送音频');
+  if ((await stat(audio)).size > 24 * 1024 * 1024) throw new Error('提取的音频超过当前服务适配器 24 MB 限制，请使用本地识别');
+  progress('正在发送提取的音频并等待识别…');
+  const timeout = setTimeout(() => active?.controller.abort(), 180000);
+  try {
+    const result = await requestModel(profile, await secret(profile), {audio: new Uint8Array(await readFile(audio))}, {signal});
+    if (signal.aborted) throw new Error('任务已取消或超时');
+    return await candidate(result, 'asr', baseText, {profile: publicProfile(profile), videoName: video.name, videoId: video.id});
+  } finally { clearTimeout(timeout); }
+}));
+handle('job:cancel', () => { active?.controller.abort();  return true; });
+handle('lyrics:export', async input => {
+  const text = cleanText(input.text);
+  if (!lyricLines(text).length) throw new Error('请先输入歌词');
+  const result = await dialog.showSaveDialog(window, {defaultPath: 'lyrics.txt', filters: [{name: '歌词文本', extensions: ['txt']}]});
+  if (result.canceled) return false;
+  await writeFile(result.filePath, text, 'utf8'); return true;
+});
+await window.loadURL(uiUrl);
+console.info('seiko: desktop page loaded');
+app.on('window-all-closed', () => {});
+let stoppingForQuit = false;
+app.on('before-quit', event => {
+  if (!active) return;
+  event.preventDefault();
+  if (stoppingForQuit) return;
+  const answer = dialog.showMessageBoxSync({type: 'question', buttons: ['继续处理', '停止任务并退出'],
+    defaultId: 0, cancelId: 0, message: '本地任务正在运行', detail: '停止后会保留已完成的阶段，未保存的文字请先返回工作区保存。'});
+  if (answer !== 1) return;
+  stoppingForQuit = true;
+  const job = active; job.controller.abort();
+  job.finished.then(() => { stoppingForQuit = false; app.quit(); });
+});
+window.on('closed', async () => {
+  const job = active;
+  job?.controller.abort();
+  if (job) await job.finished;
+  app.quit();
+});
+}
+main().catch(error => {
+  console.error('seiko startup failed:', error.message);
+  app.exit(1);
+});

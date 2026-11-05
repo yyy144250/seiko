@@ -1,0 +1,12 @@
+{
+  "protocolVersion": 1,
+  "type": "job.start",
+  "jobId": "job-demo",
+  "attemptId": "attempt-demo-1",
+  "stage": "subtitles.layout",
+  "projectRevision": 4,
+  "revisions": {"lyricsRevision": 1, "timingRevision": 1, "readingRevision": 1, "styleRevision": 1},
+  "inputManifestPath": "/example/song-project/work/attempt-demo-1/input.json",
+  "inputDigest": "2222222222222222222222222222222222222222222222222222222222222222",
+  "outputDir": "/example/song-project/work/attempt-demo-1/output"
+}

@@ -1,0 +1,92 @@
+{
+  "date": "2026-11-05",
+  "sampleId": "local-mv-001-audio-only",
+  "inputContract": "PCM only, no video frames, OCR, previous lyrics or initial prompt",
+  "qualityStatus": "not-passed",
+  "forcedAlignmentImplemented": false,
+  "runs": {
+    "vocals": {
+      "provider": "mlx-whisper",
+      "providerVersion": "0.4.3",
+      "mlxVersion": "0.32.4",
+      "device": "Device(gpu, 0)",
+      "model": "mlx-community/whisper-large-v3-turbo",
+      "modelRevision": "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb",
+      "modelFiles": {
+        "weights.safetensors": "951ed3fc1203e6a62467abb2144a96ce7eafca8fa77e3704fdb8635ff3e7f8a6",
+        "config.json": "b34fc29e4e11e0a25e812775dd67f4dd16fc2c8eb43d28ae25ff7d660ecb6379"
+      },
+      "inputSha256": "df306a1cc73f43840a2f8e5b0b5468bb666144ee33bebbfd6cb02f2e1ee1f50d",
+      "durationSeconds": 231.439875,
+      "pcmSampleRate": 16000,
+      "pcmSamples": 3703038,
+      "modelPreparationSeconds": 229.8360698330216,
+      "inferenceSeconds": 12.67526245902991,
+      "options": {
+        "language": "ja",
+        "task": "transcribe",
+        "condition_on_previous_text": false,
+        "initial_prompt": null,
+        "word_timestamps": true,
+        "temperature": 0.0,
+        "fp16": true,
+        "verbose": false
+      },
+      "segments": 26,
+      "srtWritten": true,
+      "frameOrLyricInput": false,
+      "status": "unreviewed-draft",
+      "peakMemoryBytes": 2473306998,
+      "artifacts": {
+        "raw.json": "5b94ad9e24df861fe02fa870e6e1622bdc04913fcb1713d50500bf9d1031c09b",
+        "candidates.json": "b50125bebe0bf60141e04702bfffd382973cd51e63d91843b365b2f195b90c5c",
+        "lyrics.txt": "30076291d97811ae69096b583ffa65b4b310701ddf529be65b99bda8d76b0abf",
+        "draft.srt": "851d18a7354fe746b0032072b4eadddc8c1fab292ef0f552d5d0c9b552dcb16b"
+      }
+    },
+    "original": {
+      "provider": "mlx-whisper",
+      "providerVersion": "0.4.3",
+      "mlxVersion": "0.32.4",
+      "device": "Device(gpu, 0)",
+      "model": "mlx-community/whisper-large-v3-turbo",
+      "modelRevision": "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb",
+      "modelFiles": {
+        "weights.safetensors": "951ed3fc1203e6a62467abb2144a96ce7eafca8fa77e3704fdb8635ff3e7f8a6",
+        "config.json": "b34fc29e4e11e0a25e812775dd67f4dd16fc2c8eb43d28ae25ff7d660ecb6379"
+      },
+      "inputSha256": "1d954eb639a2c0972ea1109afe55e36b1007a64bf1260dd10046b759ccd35944",
+      "durationSeconds": 231.439875,
+      "pcmSampleRate": 16000,
+      "pcmSamples": 3703038,
+      "modelPreparationSeconds": 0.6769494580221362,
+      "inferenceSeconds": 12.483542875037529,
+      "options": {
+        "language": "ja",
+        "task": "transcribe",
+        "condition_on_previous_text": false,
+        "initial_prompt": null,
+        "word_timestamps": true,
+        "temperature": 0.0,
+        "fp16": true,
+        "verbose": false
+      },
+      "segments": 23,
+      "srtWritten": true,
+      "frameOrLyricInput": false,
+      "status": "unreviewed-draft",
+      "peakMemoryBytes": 2507181966,
+      "artifacts": {
+        "raw.json": "167774e9580114e894f1bc408085693fa0c6a6749fe96965c21fb59148f44bcc",
+        "candidates.json": "2ba0d0f825e083b2879fc6d60a10af062463441125d2d1b5880cc90db215f480",
+        "lyrics.txt": "84b4072b46d0f139cf17fa75e12147d2657fe2f729a0a3ce494fc7aff76a322c",
+        "draft.srt": "6224d25003efcdae27fb58da9ba2a3c6441d177a1d316164f53487008708c56b"
+      }
+    }
+  },
+  "diagnosticNotes": [
+    "Raw ASR candidates retained without text/time corrections",
+    "Suspected intro/outro hallucinations, wrong words and missing phrases",
+    "No certified lyric reference or manual acoustic timing reference; no accuracy/MAE reported"
+  ]
+}

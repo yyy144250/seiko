@@ -1,0 +1,117 @@
+{
+  "date": "2026-11-05",
+  "sampleId": "local-mv-001",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "python": "3.12.14",
+  "machine": "arm64",
+  "chip": "Apple M4 Pro",
+  "memoryBytes": 68719476736,
+  "source": {
+    "sha256": "176d8ae3c144e116d8cdc9e7d3aadd19785010b734a5ed69948892eb56a296fe",
+    "byteSize": 139873365,
+    "durationUs": 231440000,
+    "width": 1920,
+    "height": 1080,
+    "fps": 25
+  },
+  "lyrics": {
+    "method": "macOS Vision screen OCR",
+    "frames": 463,
+    "samplingStepUs": 500000,
+    "roiBottomLeft": [
+      0.025,
+      0.08,
+      0.6,
+      0.046
+    ],
+    "occurrences": 21,
+    "agentTextCorrections": 6,
+    "agentReadingOverrides": 3,
+    "confirmedByUser": false,
+    "audioAlignmentImplemented": false
+  },
+  "separation": {
+    "model": "UVR-MDX-NET-Inst_HQ_3.onnx",
+    "torch": "2.15.0",
+    "loadSeconds": 18.523215125023853,
+    "separationSeconds": 33.44831033301307,
+    "artifacts": [
+      {
+        "file": "vocals.wav",
+        "sampleRate": 44100,
+        "samples": 10206497,
+        "channels": 2,
+        "peak": 0.999969482421875,
+        "sha256": "df306a1cc73f43840a2f8e5b0b5468bb666144ee33bebbfd6cb02f2e1ee1f50d"
+      },
+      {
+        "file": "instrumental.wav",
+        "sampleRate": 44100,
+        "samples": 10206497,
+        "channels": 2,
+        "peak": 0.999969482421875,
+        "sha256": "aea954fad86a054505c0472d684b59eebdf7a84329e555121040a7c53110e4ec"
+      }
+    ],
+    "modelFiles": {
+      "vr_model_data.json": "6a2021b9aa355c10f845b68c73944d47bd9e1fdf37b8a584b14ce8f88b09bb2f",
+      "mdx_model_data.json": "1aca8f9bcc57233bc714029663a9ec2345d9c7721f91e5e08f46392a879c6a9a",
+      "download_checks.json": "d3622e1fa19c161d3cf704927711b453d593a3f1eb0f2e0838c3136907935151",
+      "UVR-MDX-NET-Inst_HQ_3.onnx": "317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc"
+    },
+    "inputSha256": "1d954eb639a2c0972ea1109afe55e36b1007a64bf1260dd10046b759ccd35944"
+  },
+  "audioQc": {
+    "original": {
+      "samples": 10206497,
+      "sampleRate": 44100,
+      "durationSeconds": 231.43984126984128,
+      "peak": 1.0,
+      "fullScaleFraction": 1.0434530084121908e-05,
+      "rms": 0.2147891728548136
+    },
+    "vocals": {
+      "samples": 10206497,
+      "sampleRate": 44100,
+      "durationSeconds": 231.43984126984128,
+      "peak": 0.999969482421875,
+      "fullScaleFraction": 4.898840415080708e-08,
+      "rms": 0.11630005210169338
+    },
+    "instrumental": {
+      "samples": 10206497,
+      "sampleRate": 44100,
+      "durationSeconds": 231.43984126984128,
+      "peak": 0.999969482421875,
+      "fullScaleFraction": 4.898840415080708e-08,
+      "rms": 0.12648250453462387
+    }
+  },
+  "export": {
+    "file": "kana-instrumental.mp4",
+    "sha256": "2f10b6432fbf1545fdce6fad8c1ee04c1492112ce13ba8ff3f3d3c9d631cf70d",
+    "byteSize": 150251993,
+    "durationUs": 231440000,
+    "width": 1920,
+    "height": 1080,
+    "videoCodec": "h264",
+    "audioCodec": "aac",
+    "encoder": "h264_videotoolbox",
+    "decodedWithoutErrors": true,
+    "visuallyInspectedSeconds": [
+      30,
+      90,
+      145,
+      165
+    ]
+  },
+  "limitations": [
+    "single sample",
+    "manual ROI",
+    "agent visual/context corrections",
+    "screen timing is not audio alignment",
+    "no subjective listening score",
+    "no website or ASR fallback yet",
+    "source script only; not client app"
+  ]
+}

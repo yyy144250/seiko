@@ -1,0 +1,93 @@
+"""Freeze a desktop review into a validated project and export with libass."""
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+
+from kana_engine.errors import EngineError
+from kana_engine.project import digest, validate
+from kana_engine.media import inspect_video, export_video, probe
+from kana_engine.layout import build_layout
+from kana_engine.runtime import resource_root
+from kana_engine.timing import display_ranges
+
+
+def build_project(snapshot, directory):
+    video, review = snapshot['video'], snapshot['review']
+    source = Path(video['path'])
+    if digest(source) != video['metadata']['sha256']:
+        raise EngineError('ASSET_CHANGED', '原视频已变化，请重新检测素材')
+    timeline, _ = inspect_video(source)
+    root=resource_root()
+    project=json.loads((root/'docs/contracts/examples/project.json').read_text())
+    now=datetime.now(timezone.utc).isoformat()
+    project.update(id='review-'+review['generationId'],name=snapshot.get('title') or source.stem,revision=review['revision'],
+                   createdAt=now,updatedAt=now,media=timeline,assets=[],lines=[],cues=[])
+    def asset(identity, role, path, duration, origin):
+        path=Path(path)
+        project['assets'].append({'id':identity,'role':role,'origin':origin,'location':{'kind':'external','path':str(path.resolve())},
+          'sha256':digest(path),'byteSize':path.stat().st_size,'durationUs':duration,'timelineOffsetUs':0,'artifactId':None})
+    asset('video','source-video',source,timeline['durationUs'],'user')
+    asset('font','font',root/'resources/fonts/NotoSansCJKjp-Regular.otf',None,'bundled')
+    asset('review-source','lyric-source',directory/'snapshot.json',None,'generated')
+    project['exportPreferences']['audioAssetId']='video'
+    if review['audio']=='instrumental':
+        audio=Path(snapshot['instrumental'])
+        if digest(audio)!=snapshot['instrumentalSha256']: raise EngineError('ASSET_CHANGED','伴奏文件已变化，请重新生成')
+        duration=round(float(probe(audio)['format']['duration'])*1e6)
+        if abs(duration-timeline['durationUs'])>50000:raise EngineError('ASSET_CHANGED','伴奏与视频时长不一致')
+        asset('instrumental','instrumental',audio,duration,'generated')
+        project['exportPreferences']['audioAssetId']='instrumental'
+    scale=timeline['displayHeight']/1080
+    project['style'].update(mode=review['mode'],canvasWidth=timeline['displayWidth'],canvasHeight=timeline['displayHeight'],fontAssetId='font',
+        fontSizePx=56*scale,rubySizePx=26*scale,rubyGapPx=8*scale,lineGapPx=18*scale,outlinePx=3*scale,safeMarginXPx=96*scale,safeMarginYPx=72*scale)
+    original={line['id']:line for line in snapshot['generation']['lines']}
+    # Older frozen export snapshots predate lead-in and retain their zero shift.
+    # New or migrated reviews always freeze an explicit leadInMs value.
+    display = display_ranges(review['lines'], review.get('leadInMs', 0))
+    def provenance(kind, modified):
+        return {'kind':kind,'assetId':'review-source','url':None,'providerVersion':'seiko-review-1','modifiedByUser':modified}
+    for i,line in enumerate(review['lines']):
+        prior=original[line['id']]
+        confirmed=line['confirmed']
+        edited=line['surface']!=prior['surface']
+        readings=[]
+        for j,r in enumerate(line['readings']):
+            manual=edited or not any(all(old.get(k)==r[k] for k in ('start','end','reading')) for old in prior.get('readings',[]))
+            readings.append({'id':f'reading-{i}-{j}',**r,'source':provenance('manual' if manual else 'dictionary',manual),'confirmed':confirmed,'locked':confirmed})
+        project['lines'].append({'id':line['id'],'order':i,'surface':line['surface'],'paragraphBreakBefore':line['paragraphBreakBefore'],
+          'readings':readings,'status':'reviewed' if confirmed else 'draft','issues':[] if confirmed else ['review-required'],
+          'source':provenance('manual' if edited else 'file',edited)})
+        manual_time=display[i]['startUs'] != line['startUs'] or any(line[k]!=prior.get('timing',{}).get(k) for k in ('startUs','endUs'))
+        project['cues'].append({'id':f'cue-{i}','lineId':line['id'],'startUs':display[i]['startUs'],'endUs':display[i]['endUs'],
+          'source':provenance('manual' if manual_time else 'alignment',manual_time),'confirmed':confirmed,'locked':confirmed,
+          'issues':[] if confirmed else ['review-required'],'providerScore':None})
+    validate(project,for_export=True)
+    return project
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('snapshot',type=Path)
+    parser.add_argument('destination',type=Path)
+    parser.add_argument('--check-only',action='store_true')
+    args=parser.parse_args()
+    project=build_project(json.loads(args.snapshot.read_text()),args.snapshot.parent)
+    project_path=args.snapshot.parent/'project.json'
+    with project_path.open('x') as stream: json.dump(project,stream,ensure_ascii=False,indent=2)
+    build_layout(project_path)  # Fail layout before starting the video encoder.
+    if not args.check_only:
+        result=export_video(project_path,args.destination)
+    else: result={'layoutValid':True,'lines':len(project['lines'])}
+    print(json.dumps(result))
+
+
+if __name__=='__main__':
+    try: main()
+    except (EngineError,ValueError,OSError) as error:
+        # A structured, bounded user-facing diagnostic without traceback/credentials.
+        message={'LAYOUT_OVERFLOW':'字幕过长或注音过宽，请缩短该句或调整读音后重试',
+                 'OUTPUT_EXISTS':'目标视频或字幕文件已存在，请选择新文件名'}.get(getattr(error,'code',''),str(error))
+        print(json.dumps({'userError':message[:400]},ensure_ascii=False),file=sys.stderr)
+        sys.exit(1)

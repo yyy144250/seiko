@@ -1,0 +1,48 @@
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+
+// A dedicated process group also contains FFmpeg started by the Python script.
+export function runPython(root, script, args, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const child = spawn(path.join(root, '.venv/bin/python'), [path.join(root, 'scripts', script), ...args], {
+      cwd: root, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
+      env: {...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1'},
+    });
+    let stdout = '', stderr = '', stopping = false, killTimer;
+    const killGroup = sig => {
+      try { if (process.platform === 'win32') child.kill(sig); else if (child.pid) process.kill(-child.pid, sig); }
+      catch (error) { if (error.code !== 'ESRCH') throw error; }
+    };
+    const stop = () => {
+      if (stopping) return;
+      stopping = true; killGroup('SIGTERM');
+      killTimer = setTimeout(() => killGroup('SIGKILL'), 5000);
+    };
+    const timer = setTimeout(stop, 20 * 60 * 1000);
+    signal.addEventListener('abort', stop, {once: true});
+    if (signal.aborted) stop();
+    child.stdout.on('data', bytes => { stdout = (stdout + bytes).slice(-2_000_000); });
+    child.stderr.on('data', bytes => { stderr = (stderr + bytes).slice(-4000); });
+    const cleanup = () => {
+      clearTimeout(timer); clearTimeout(killTimer); signal.removeEventListener('abort', stop);
+      // Reap remaining descendants even if the direct child has already exited.
+      if (stopping) killGroup('SIGKILL');
+    };
+    child.once('error', () => { cleanup(); reject(new Error('本地 Python 引擎不可用，请按开发说明安装依赖')); });
+    child.once('close', code => {
+      cleanup();
+      if (stopping || signal.aborted) reject(new Error('任务已取消或超时'));
+      else if (code !== 0) {
+        let diagnostic;
+        if(script==='export_review.py') {
+          try { diagnostic=JSON.parse(stderr.trim().split('\n').at(-1)).userError; } catch {}
+        }
+        reject(new Error(typeof diagnostic==='string' ? diagnostic : /local_files_only|LocalEntryNotFound|OfflineModeIsEnabled/.test(stderr)
+        ? '本地模型尚未安装，请先安装所选模型'
+        : '本地处理失败，请检查素材格式、本地依赖和模型安装'));
+      }
+      else resolve(stdout);
+    });
+  });
+}

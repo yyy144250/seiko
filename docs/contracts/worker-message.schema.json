@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kana Studio Worker JSONL envelope v1 design",
+  "type": "object",
+  "required": ["protocolVersion", "type"],
+  "properties": {
+    "protocolVersion": {"const": 1},
+    "type": {"enum": ["worker.ready", "job.start", "job.cancel", "job.progress", "job.completed", "job.failed", "job.cancelled"]},
+    "jobId": {"$ref": "#/$defs/id"},
+    "attemptId": {"$ref": "#/$defs/id"}
+  },
+  "oneOf": [
+    {
+      "properties": {"type": {"const": "worker.ready"}, "engineVersion": {"type": "string", "minLength": 1}, "stages": {"type": "array", "items": {"$ref": "#/$defs/stage"}, "minItems": 1, "uniqueItems": true}},
+      "required": ["engineVersion", "stages"]
+    },
+    {
+      "properties": {
+        "type": {"const": "job.start"}, "stage": {"$ref": "#/$defs/stage"},
+        "projectRevision": {"$ref": "#/$defs/integer"},
+        "revisions": {
+          "type": "object", "additionalProperties": false,
+          "required": ["lyricsRevision", "timingRevision", "readingRevision", "styleRevision"],
+          "properties": {"lyricsRevision": {"$ref": "#/$defs/integer"}, "timingRevision": {"$ref": "#/$defs/integer"}, "readingRevision": {"$ref": "#/$defs/integer"}, "styleRevision": {"$ref": "#/$defs/integer"}}
+        },
+        "inputManifestPath": {"type": "string", "pattern": "^/[^\u0000]+$"},
+        "inputDigest": {"$ref": "#/$defs/hash"},
+        "outputDir": {"type": "string", "pattern": "^/[^\u0000]+$"}
+      },
+      "required": ["jobId", "attemptId", "stage", "projectRevision", "revisions", "inputManifestPath", "inputDigest", "outputDir"]
+    },
+    {
+      "properties": {"type": {"const": "job.cancel"}, "reason": {"type": "string"}},
+      "required": ["jobId", "attemptId", "reason"]
+    },
+    {
+      "properties": {"type": {"const": "job.progress"}, "seq": {"$ref": "#/$defs/seq"}, "phase": {"type": "string", "minLength": 1}, "fraction": {"type": ["number", "null"], "minimum": 0, "maximum": 1}, "message": {"type": "string"}},
+      "required": ["jobId", "attemptId", "seq", "phase", "fraction", "message"]
+    },
+    {
+      "properties": {"type": {"const": "job.completed"}, "seq": {"$ref": "#/$defs/seq"}, "resultManifest": {"$ref": "#/$defs/relativePath"}, "files": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/file"}}},
+      "required": ["jobId", "attemptId", "seq", "resultManifest", "files"]
+    },
+    {
+      "properties": {
+        "type": {"const": "job.failed"}, "seq": {"$ref": "#/$defs/seq"},
+        "error": {
+          "type": "object", "additionalProperties": false,
+          "required": ["code", "message", "retryable"],
+          "properties": {"code": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]+$"}, "message": {"type": "string", "minLength": 1}, "retryable": {"type": "boolean"}, "details": {"type": "string"}}
+        }
+      },
+      "required": ["jobId", "attemptId", "seq", "error"]
+    },
+    {
+      "properties": {"type": {"const": "job.cancelled"}, "seq": {"$ref": "#/$defs/seq"}, "reason": {"type": "string"}},
+      "required": ["jobId", "attemptId", "seq", "reason"]
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"},
+    "integer": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "seq": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "stage": {"enum": ["media.prepare", "audio.separate", "lyrics.import", "lyrics.transcribe", "readings.generate", "lyrics.align", "subtitles.layout", "video.proof", "video.export"]},
+    "relativePath": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\\u0000]+$"},
+    "file": {
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256", "byteSize", "mediaType"],
+      "properties": {"path": {"$ref": "#/$defs/relativePath"}, "sha256": {"$ref": "#/$defs/hash"}, "byteSize": {"$ref": "#/$defs/integer"}, "mediaType": {"type": "string", "minLength": 1}}
+    }
+  }
+}

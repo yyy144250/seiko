@@ -1,0 +1,13 @@
+{
+  "protocolVersion": 1,
+  "type": "job.completed",
+  "jobId": "job-demo",
+  "attemptId": "attempt-demo-1",
+  "seq": 3,
+  "resultManifest": "result.json",
+  "files": [
+    {"path": "result.json", "sha256": "3333333333333333333333333333333333333333333333333333333333333333", "byteSize": 256, "mediaType": "application/json"},
+    {"path": "layout.json", "sha256": "4444444444444444444444444444444444444444444444444444444444444444", "byteSize": 1024, "mediaType": "application/json"},
+    {"path": "subtitles.ass", "sha256": "5555555555555555555555555555555555555555555555555555555555555555", "byteSize": 1024, "mediaType": "text/plain"}
+  ]
+}

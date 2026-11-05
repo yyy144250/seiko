@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kana Studio project v1 design",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "name", "createdAt", "updatedAt", "revision", "revisions", "media", "assets", "lines", "cues", "style", "exportPreferences"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"type": "string", "minLength": 1},
+    "createdAt": {"type": "string", "format": "date-time"},
+    "updatedAt": {"type": "string", "format": "date-time"},
+    "revision": {"$ref": "#/$defs/integer"},
+    "revisions": {"$ref": "#/$defs/revisions"},
+    "media": {"oneOf": [{"$ref": "#/$defs/media"}, {"type": "null"}]},
+    "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}},
+    "lines": {"type": "array", "items": {"$ref": "#/$defs/line"}},
+    "cues": {"type": "array", "items": {"$ref": "#/$defs/cue"}},
+    "style": {"oneOf": [{"$ref": "#/$defs/style"}, {"type": "null"}]},
+    "exportPreferences": {"$ref": "#/$defs/exportPreferences"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"},
+    "integer": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "color": {"type": "string", "pattern": "^#[A-Fa-f0-9]{8}$", "description": "RGBA hex"},
+    "revisions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["lyricsRevision", "timingRevision", "readingRevision", "styleRevision"],
+      "properties": {
+        "lyricsRevision": {"$ref": "#/$defs/integer"},
+        "timingRevision": {"$ref": "#/$defs/integer"},
+        "readingRevision": {"$ref": "#/$defs/integer"},
+        "styleRevision": {"$ref": "#/$defs/integer"}
+      }
+    },
+    "rational": {
+      "type": "object", "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "denominator": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+      }
+    },
+    "media": {
+      "type": "object", "additionalProperties": false,
+      "required": ["videoAssetId", "videoStreamIndex", "audioStreamIndex", "durationUs", "originPtsUs", "videoTimeBase", "nominalFrameRate", "variableFrameRate", "displayWidth", "displayHeight", "rotationDegrees", "colorSpace"],
+      "properties": {
+        "videoAssetId": {"$ref": "#/$defs/id"},
+        "videoStreamIndex": {"$ref": "#/$defs/integer"},
+        "audioStreamIndex": {"type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991},
+        "durationUs": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "originPtsUs": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+        "videoTimeBase": {"$ref": "#/$defs/rational"},
+        "nominalFrameRate": {"oneOf": [{"$ref": "#/$defs/rational"}, {"type": "null"}]},
+        "variableFrameRate": {"type": "boolean"},
+        "displayWidth": {"type": "integer", "minimum": 1, "maximum": 32768},
+        "displayHeight": {"type": "integer", "minimum": 1, "maximum": 32768},
+        "rotationDegrees": {"type": "number", "minimum": -360, "maximum": 360},
+        "colorSpace": {"enum": ["sdr", "hdr-pq", "hdr-hlg", "unknown"]}
+      }
+    },
+    "location": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "path"],
+          "properties": {
+            "kind": {"const": "project-relative"},
+            "path": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\\u0000]+$"}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["kind", "path"],
+          "properties": {
+            "kind": {"const": "external"},
+            "path": {"type": "string", "pattern": "^/[^\u0000]+$"}
+          }
+        }
+      ]
+    },
+    "asset": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "role", "origin", "location", "sha256", "byteSize", "durationUs", "timelineOffsetUs", "artifactId"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "role": {"enum": ["source-video", "source-audio", "instrumental", "vocals", "analysis-audio", "proxy-video", "font", "lyric-source"]},
+        "origin": {"enum": ["user", "generated", "bundled"]},
+        "location": {"$ref": "#/$defs/location"},
+        "sha256": {"$ref": "#/$defs/hash"},
+        "byteSize": {"$ref": "#/$defs/integer"},
+        "durationUs": {"type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991},
+        "timelineOffsetUs": {"type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991},
+        "artifactId": {"oneOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]}
+      }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "assetId", "url", "providerVersion", "modifiedByUser"],
+      "properties": {
+        "kind": {"enum": ["manual", "paste", "file", "utaten", "dictionary", "asr", "alignment", "model"]},
+        "assetId": {"oneOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "url": {"type": ["string", "null"], "format": "uri"},
+        "providerVersion": {"type": ["string", "null"]},
+        "modifiedByUser": {"type": "boolean"}
+      }
+    },
+    "readingSpan": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "start", "end", "reading", "source", "confirmed", "locked"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "start": {"$ref": "#/$defs/integer"},
+        "end": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "reading": {"type": "string", "minLength": 1, "description": "Hiragana reading; allowed separators and grapheme boundaries validated by domain rules"},
+        "source": {"$ref": "#/$defs/source"},
+        "confirmed": {"type": "boolean"},
+        "locked": {"type": "boolean"}
+      }
+    },
+    "line": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "order", "surface", "paragraphBreakBefore", "source", "status", "readings", "issues"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "order": {"$ref": "#/$defs/integer"},
+        "surface": {"type": "string", "minLength": 1},
+        "paragraphBreakBefore": {"type": "boolean"},
+        "source": {"$ref": "#/$defs/source"},
+        "status": {"enum": ["draft", "reviewed"]},
+        "readings": {"type": "array", "items": {"$ref": "#/$defs/readingSpan"}},
+        "issues": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+      }
+    },
+    "cue": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "lineId", "startUs", "endUs", "source", "confirmed", "locked", "issues", "providerScore"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "lineId": {"$ref": "#/$defs/id"},
+        "startUs": {"$ref": "#/$defs/integer"},
+        "endUs": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "source": {"$ref": "#/$defs/source"},
+        "confirmed": {"type": "boolean"},
+        "locked": {"type": "boolean"},
+        "issues": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "providerScore": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "object", "additionalProperties": false, "required": ["name", "value"], "properties": {"name": {"type": "string", "minLength": 1}, "value": {"type": "number"}}}
+          ]
+        }
+      }
+    },
+    "style": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mode", "canvasWidth", "canvasHeight", "fontAssetId", "fontSizePx", "rubySizePx", "rubyGapPx", "lineGapPx", "outlinePx", "textColor", "rubyColor", "outlineColor", "safeMarginXPx", "safeMarginYPx", "maxLines", "alignment"],
+      "properties": {
+        "mode": {"enum": ["ruby", "parentheses"]},
+        "canvasWidth": {"type": "integer", "minimum": 1, "maximum": 32768},
+        "canvasHeight": {"type": "integer", "minimum": 1, "maximum": 32768},
+        "fontAssetId": {"$ref": "#/$defs/id"},
+        "fontSizePx": {"type": "number", "exclusiveMinimum": 0, "maximum": 1024},
+        "rubySizePx": {"type": "number", "exclusiveMinimum": 0, "maximum": 1024},
+        "rubyGapPx": {"type": "number", "minimum": 0},
+        "lineGapPx": {"type": "number", "minimum": 0},
+        "outlinePx": {"type": "number", "minimum": 0},
+        "textColor": {"$ref": "#/$defs/color"},
+        "rubyColor": {"$ref": "#/$defs/color"},
+        "outlineColor": {"$ref": "#/$defs/color"},
+        "safeMarginXPx": {"type": "number", "minimum": 0},
+        "safeMarginYPx": {"type": "number", "minimum": 0},
+        "maxLines": {"type": "integer", "minimum": 1, "maximum": 2},
+        "alignment": {"const": "bottom-center"}
+      }
+    },
+    "exportPreferences": {
+      "type": "object", "additionalProperties": false,
+      "required": ["audioAssetId", "container", "videoCodec", "audioCodec"],
+      "properties": {
+        "audioAssetId": {"oneOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]},
+        "container": {"const": "mp4"},
+        "videoCodec": {"const": "h264"},
+        "audioCodec": {"const": "aac"}
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "project-demo",
+  "name": "自制句子结构示例，非实际媒体项目",
+  "createdAt": "2026-11-04T00:00:00Z",
+  "updatedAt": "2026-11-04T00:00:00Z",
+  "revision": 4,
+  "revisions": {"lyricsRevision": 1, "timingRevision": 1, "readingRevision": 1, "styleRevision": 1},
+  "media": {
+    "videoAssetId": "video-demo", "videoStreamIndex": 0, "audioStreamIndex": 1,
+    "durationUs": 10000000, "originPtsUs": 0,
+    "videoTimeBase": {"numerator": 1, "denominator": 15360},
+    "nominalFrameRate": {"numerator": 30, "denominator": 1},
+    "variableFrameRate": false, "displayWidth": 1920, "displayHeight": 1080,
+    "rotationDegrees": 0, "colorSpace": "sdr"
+  },
+  "assets": [
+    {
+      "id": "video-demo", "role": "source-video", "origin": "user",
+      "location": {"kind": "project-relative", "path": "sources/synthetic.mp4"},
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "byteSize": 1000000, "durationUs": 10000000, "timelineOffsetUs": 0, "artifactId": null
+    },
+    {
+      "id": "font-demo", "role": "font", "origin": "user",
+      "location": {"kind": "project-relative", "path": "sources/font-demo.otf"},
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "byteSize": 1000000, "durationUs": null, "timelineOffsetUs": 0, "artifactId": null
+    }
+  ],
+  "lines": [
+    {
+      "id": "line-demo", "order": 0, "surface": "今日は静かな朝です", "paragraphBreakBefore": false,
+      "source": {"kind": "manual", "assetId": null, "url": null, "providerVersion": null, "modifiedByUser": true},
+      "status": "reviewed", "issues": [],
+      "readings": [
+        {"id": "reading-1", "start": 0, "end": 2, "reading": "きょう", "source": {"kind": "manual", "assetId": null, "url": null, "providerVersion": null, "modifiedByUser": true}, "confirmed": true, "locked": true},
+        {"id": "reading-2", "start": 3, "end": 4, "reading": "しず", "source": {"kind": "manual", "assetId": null, "url": null, "providerVersion": null, "modifiedByUser": true}, "confirmed": true, "locked": true},
+        {"id": "reading-3", "start": 6, "end": 7, "reading": "あさ", "source": {"kind": "manual", "assetId": null, "url": null, "providerVersion": null, "modifiedByUser": true}, "confirmed": true, "locked": true}
+      ]
+    }
+  ],
+  "cues": [
+    {"id": "cue-demo", "lineId": "line-demo", "startUs": 1000000, "endUs": 4500000,
+      "source": {"kind": "manual", "assetId": null, "url": null, "providerVersion": null, "modifiedByUser": true},
+      "confirmed": true, "locked": true, "issues": [], "providerScore": null}
+  ],
+  "style": {
+    "mode": "ruby", "canvasWidth": 1920, "canvasHeight": 1080, "fontAssetId": "font-demo",
+    "fontSizePx": 56, "rubySizePx": 26, "rubyGapPx": 8, "lineGapPx": 18, "outlinePx": 3,
+    "textColor": "#FFFFFFFF", "rubyColor": "#FFFFFFFF", "outlineColor": "#000000FF",
+    "safeMarginXPx": 96, "safeMarginYPx": 72, "maxLines": 2, "alignment": "bottom-center"
+  },
+  "exportPreferences": {"audioAssetId": "video-demo", "container": "mp4", "videoCodec": "h264", "audioCodec": "aac"}
+}

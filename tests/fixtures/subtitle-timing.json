@@ -1,0 +1,10 @@
+[
+  {"name":"only the beginning advances","leadInMs":300,"lines":[{"startUs":1440000,"endUs":4580000}],"expected":[{"startUs":1140000,"endUs":4580000,"limited":false}]},
+  {"name":"clamp beginning to video zero","leadInMs":300,"lines":[{"startUs":100000,"endUs":2000000}],"expected":[{"startUs":0,"endUs":2000000,"limited":false}]},
+  {"name":"protect previous end when gap too short","leadInMs":300,"lines":[{"startUs":1000000,"endUs":2000000},{"startUs":2100000,"endUs":4000000}],"expected":[{"startUs":700000,"endUs":2000000,"limited":false},{"startUs":2000000,"endUs":4000000,"limited":true}]},
+  {"name":"back to back cues have no lead-in space","leadInMs":300,"lines":[{"startUs":1000000,"endUs":2000000},{"startUs":2000000,"endUs":3000000}],"expected":[{"startUs":700000,"endUs":2000000,"limited":false},{"startUs":2000000,"endUs":3000000,"limited":true}]},
+  {"name":"disabling preserves exact acoustic times","leadInMs":0,"lines":[{"startUs":1000000,"endUs":1996000},{"startUs":1997000,"endUs":3000000}],"expected":[{"startUs":1000000,"endUs":1996000,"limited":false},{"startUs":1997000,"endUs":3000000,"limited":false}]},
+  {"name":"rounding never makes display start later than singing","leadInMs":300,"lines":[{"startUs":1000000,"endUs":1996000},{"startUs":1997000,"endUs":3000000}],"expected":[{"startUs":700000,"endUs":1996000,"limited":false},{"startUs":1997000,"endUs":3000000,"limited":true}]},
+  {"name":"rounding leaves enough space for prior ASS cue","leadInMs":300,"lines":[{"startUs":1000000,"endUs":1996000},{"startUs":2100000,"endUs":3000000}],"expected":[{"startUs":700000,"endUs":1996000,"limited":false},{"startUs":2000000,"endUs":3000000,"limited":true}]},
+  {"name":"long lead in","leadInMs":1500,"lines":[{"startUs":5000000,"endUs":6000000}],"expected":[{"startUs":3500000,"endUs":6000000,"limited":false}]}
+]

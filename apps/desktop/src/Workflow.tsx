@@ -1,0 +1,137 @@
+import type { Workspace, Generation, GenerationOptions, GeneratedLine } from './types';
+import { useEffect, useState } from 'react';
+
+export type WorkflowPage = 'media' | 'lyrics' | 'processing' | 'review' | 'export';
+export const workflowLabels: Record<WorkflowPage, string> = {
+  media: '导入 MV', lyrics: '准备歌词', processing: '生成字幕与伴奏', review:'校对预览', export:'导出视频',
+};
+
+export function WorkflowNav({page, hasVideo, canReview, onNavigate}: {
+  page: WorkflowPage | 'settings'; hasVideo: boolean; canReview:boolean; onNavigate: (page: WorkflowPage | 'settings') => void;
+}) {
+  return <>
+    <nav aria-label="制作步骤">
+      {(Object.entries(workflowLabels) as [WorkflowPage, string][]).map(([id, label], index) =>
+        <button key={id} className={page === id ? 'nav active' : 'nav'}
+          aria-current={page === id ? 'step' : undefined} disabled={(id !== 'media' && !hasVideo) || (['review','export'].includes(id) && !canReview)}
+          onClick={() => onNavigate(id)}><span>0{index + 1}</span>{label}</button>)}
+    </nav>
+    <div className="settings-nav"><button className={page === 'settings' ? 'nav active' : 'nav'}
+      aria-current={page === 'settings' ? 'page' : undefined} onClick={() => onNavigate('settings')}>
+      <span aria-hidden="true">⚙</span>模型设置</button></div>
+  </>;
+}
+
+export function MediaStep({video, ready, busy, desktop, onChoose, onInspect, onContinue}: {
+  video: Workspace['video']; ready: boolean; busy: boolean; desktop: boolean;
+  onChoose: () => void; onInspect: () => void; onContinue: () => void;
+}) {
+  return <>
+    <section className="page-heading"><div><p className="eyebrow">STEP 01 · IMPORT</p>
+      <h1>从一支 MV 开始</h1><p>先选择视频，接下来的歌词、字幕和伴奏都围绕这份素材制作。</p></div></section>
+    <div className="workspace-grid">
+      <section className="editor-panel media-panel">
+        <div className="media-symbol" aria-hidden="true">▷</div>
+        <h2>{video ? '当前项目视频' : '选择要制作字幕的 MV'}</h2>
+        <p className="media-name">{video?.name || '支持 MP4、MOV、M4V'}</p>
+        {video?.metadata && <MediaFacts video={video}/>}
+        {video && !video.metadata && <button disabled={busy || !desktop} onClick={onInspect}>检测当前素材</button>}
+        <button className={video ? '' : 'primary'} disabled={!ready || !desktop || busy} onClick={onChoose}>
+          {video ? '更换 MV' : '选择本地 MV'}</button>
+        <p className="help">视频保留在本机。使用在线音频识别时，会另行确认发送到哪个服务。</p>
+        {video && <p className="help">更换视频会保留歌词草稿，请重新确认是否对应这首歌及其版本。</p>}
+        {!desktop && <p className="help">请在桌面应用中选择本地视频。</p>}
+        <div className="step-actions"><button className="primary" disabled={!ready || !video || busy}
+          onClick={onContinue}>下一步：准备歌词 →</button></div>
+      </section>
+      <aside className="review-panel"><span className="mini-label">制作流程</span><h2>视频只需导入一次</h2>
+        <ol className="journey-list">
+          <li><strong>准备歌词</strong><p>粘贴或导入已有歌词，也可以让模型协助，或从这支 MV 的音轨听写。</p></li>
+          <li><strong>生成字幕与伴奏</strong><p>把歌词对齐到演唱时间，生成平假名，并分离人声与伴奏。</p></li>
+          <li><strong>校对预览，再导出</strong><p>检查错字、读音和时间，选择注音样式，试听伴奏并生成视频。</p></li>
+        </ol>
+      </aside>
+    </div>
+  </>;
+}
+
+export function MediaFacts({video}: {video: Workspace['video']}) {
+  const m = video?.metadata;
+  if (!m) return null;
+  return <div className="media-facts"><span>{formatTime(m.durationUs)}</span><span>{m.width} × {m.height}</span><span>{m.videoCodec}</span><span>{m.audioCodec ? `${m.audioCodec} · ${m.channels} 声道` : '没有音轨'}</span><span>{(m.byteSize / 1024 / 1024).toFixed(1)} MB</span></div>;
+}
+function formatTime(us: number) {
+  const seconds = us / 1e6;
+  return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
+}
+function RubyLine({line}: {line: GeneratedLine}) {
+  const chars = Array.from(line.surface);
+  let cursor = 0;
+  const parts = [];
+  for (const r of line.readings || []) {
+    parts.push(chars.slice(cursor, r.start).join(''));
+    parts.push(<ruby key={r.start}>{chars.slice(r.start, r.end).join('')}<rp>(</rp><rt>{r.reading}</rt><rp>)</rp></ruby>);
+    cursor = r.end;
+  }
+  parts.push(chars.slice(cursor).join(''));
+  return <span lang="ja">{parts}</span>;
+}
+const phaseStatus: Record<string, string> = {pending:'等待', running:'处理中', succeeded:'已生成', skipped:'已跳过', failed:'失败', partial:'部分完成', 'needs-review':'待校对', cancelled:'已取消', interrupted:'已中断'};
+export function ProcessingStep({video, text, lineCount, dirty, busy, desktop, options, onOptions, generation, onStart, onCancel, onReveal, onSave, onInspect, onLyrics, onMedia, onReview}: {
+  video: Workspace['video']; text: string; lineCount: number; dirty: boolean; busy: boolean; desktop: boolean;
+  options: GenerationOptions; onOptions: (value: GenerationOptions) => void; generation?: Generation | null;
+  onStart: () => void; onCancel: () => void; onReveal: () => void; onSave: () => void; onInspect: () => void;
+  onLyrics: () => void; onMedia: () => void; onReview:()=>void;
+}) {
+  const [digest, setDigest] = useState('');
+  useEffect(() => {
+    let current = true;
+    const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').normalize('NFC');
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized)).then(bytes => {
+      if (current) setDigest(Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join(''));
+    }).catch(() => { if (current) setDigest(''); });
+    return () => { current = false; };
+  }, [text]);
+  const stale = generation && (generation.videoId !== video?.id || generation.textDigest !== digest);
+  const canStart = desktop && !busy && !dirty && lineCount > 0 && Boolean(video?.metadata?.audioCodec);
+  return <>
+    <section className="page-heading"><div><p className="eyebrow">STEP 03 · GENERATE</p>
+      <h1>生成字幕与伴奏</h1><p>确认素材与生成内容，处理结果会作为可检查的候选保存。</p></div>
+      <button onClick={onLyrics}>← 返回准备歌词</button></section>
+    <div className="workspace-grid">
+      <section className="editor-panel">
+        <h2>本次制作的素材</h2>
+        <div className="input-summary"><div><span className="label">MV</span><strong>{video?.name || '尚未导入'}</strong><MediaFacts video={video}/></div><button onClick={onMedia}>查看素材</button></div>
+        {video && !video.metadata && <div className="warning">素材尚未检测。<button disabled={busy || !desktop} onClick={onInspect}>检测素材</button></div>}
+        {video?.metadata && !video.metadata.audioCodec && <p className="warning">视频没有音轨，无法进行演唱对齐或人声分离，请更换带音轨的 MV。</p>}
+        <div className="input-summary"><div><span className="label">歌词正文</span><strong>{lineCount ? `${lineCount} 行 · ${dirty ? '有未保存修改' : '草稿已保存'}` : '尚未准备歌词'}</strong></div><button onClick={onLyrics}>返回编辑</button></div>
+        {dirty && <button disabled={busy} onClick={onSave}>保存当前歌词</button>}
+        <fieldset className="generation-options" disabled={busy}>
+          <legend>本次生成内容</legend>
+          <div className="source-box"><strong>平假名读音</strong><p className="help">根据本地词典生成汉字读音，每次都会生成；特殊唱法可在后续校对。</p></div>
+          <label className="checkbox"><input type="checkbox" checked={options.align} onChange={e=>onOptions({...options, align:e.target.checked})}/>生成演唱时间候选</label>
+          {options.align && <><select aria-label="对齐模型" value={options.model} onChange={e=>onOptions({...options,model:e.target.value})}><option value="mlx-community/whisper-large-v3-turbo">Whisper large-v3-turbo</option><option value="mlx-community/whisper-large-v3-mlx">Whisper large-v3</option></select><p className="help">使用已安装的本地模型。歌唱对齐仍属实验功能，无效时间会标为失败并保留问题，不能直接成片。</p></>}
+          <label className="label" htmlFor="generation-audio">成片音轨</label>
+          <select id="generation-audio" value={options.audio} onChange={e=>onOptions({...options,audio:e.target.value as GenerationOptions['audio']})}><option value="separate">生成伴奏 · 去除人声</option><option value="original">保留原声 · 跳过分离</option></select>
+          <p className="help">生成过程在本机执行，不发送歌词或音频。需要的模型必须已安装；已有伴奏和时间轴文件导入将在后续接入。</p>
+        </fieldset>
+        <div className="step-actions"><button className="primary" disabled={!canStart} onClick={onStart}>{busy ? '正在处理…' : generation ? '重新生成候选' : '开始生成'}</button>{busy && <button onClick={onCancel}>取消任务</button>}
+          <p className="help">修改歌词后需先保存。每次生成使用独立结果目录，保留已有正文与历史产物。</p></div>
+      </section>
+      <aside className="review-panel"><span className="mini-label">任务与结果</span><h2>{generation ? phaseStatus[generation.status] || generation.status : '准备好后开始生成'}</h2>
+        {generation ? <>
+          {stale && <p className="warning">当前素材或歌词与这份结果不一致。以下显示历史候选，请为当前输入重新生成。</p>}
+          <ol className="phase-list">{generation.phases.map(p=><li key={p.id}><strong>{p.label}</strong><span className={'badge phase-'+p.status}>{phaseStatus[p.status] || p.status}</span>{p.message && <p>{p.message}</p>}</li>)}</ol>
+          {generation.error && <p className="warning">{generation.error}</p>}
+          {generation.artifacts.length > 0 && <p className="help">已保存：{generation.artifacts.map(a=>a.name==='instrumental.wav'?'伴奏':'人声').join('、')}</p>}
+          <button className="primary full" disabled={!desktop||busy||!!stale} onClick={onReview}>进入逐句校对 →</button><button disabled={!desktop} onClick={onReveal}>在 Finder 中查看结果</button>
+          <p className="help">生成已结束。进入校对可播放视频、修改时间和读音，再保存并导出。</p>
+        </> : <><p>先检查视频、歌词和处理选项，再开始生成。没有歌词时请返回上一步准备。</p><div className="next-step"><strong>已有歌词不会重新听写</strong><p>对齐会保留每句正文，只计算时间；更改样式不需要重跑音频识别。</p></div></>}
+      </aside>
+    </div>
+    {generation && <section className="editor-panel generated-results"><h2>生成结果 · {generation.lines.length} 行</h2><p className="help">保留重复段落与原始歌词。点击「进入逐句校对」可修改时间、正文和平假名。</p>
+      <div className="generated-lines">{generation.lines.map((line,i)=><div className={'generated-line'+(line.paragraphBreakBefore?' paragraph-break':'')} key={line.id}>
+        <span className="line-number">{i+1}</span><RubyLine line={line}/><div className="line-timing">{line.timing ? <><span>{line.timing.valid ? `${formatTime(line.timing.startUs)} – ${formatTime(line.timing.endUs)}` : '时间无效'}</span><small>{line.timing.valid ? '待校对' : '需重新对齐'}{line.timing.issues.includes('zero-duration-token') ? ' · 含零时长片段' : ''}</small></> : <span>尚无时间</span>}</div>
+      </div>)}</div></section>}
+  </>;
+}

@@ -1,0 +1,30 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('kana', {
+  load: () => ipcRenderer.invoke('workspace:load'),
+  saveDraft: value => ipcRenderer.invoke('draft:save', value),
+  importText: () => ipcRenderer.invoke('lyrics:import'),
+  chooseVideo: () => ipcRenderer.invoke('video:choose'),
+  inspectVideo: () => ipcRenderer.invoke('video:inspect'),
+  startGeneration: value => ipcRenderer.invoke('generation:start', value),
+  revealGeneration: value => ipcRenderer.invoke('generation:reveal', value),
+  openReview: value => ipcRenderer.invoke('review:open', value),
+  saveReview: value => ipcRenderer.invoke('review:save', value),
+  reviewMedia: value => ipcRenderer.invoke('review:media', value),
+  exportReview: value => ipcRenderer.invoke('review:export', value),
+  revealExport: () => ipcRenderer.invoke('review:reveal-export'),
+  onGeneration: handler => {
+    const listener = (_event, value) => handler(value);
+    ipcRenderer.on('generation:progress', listener);
+    return () => ipcRenderer.removeListener('generation:progress', listener);
+  },
+  saveProfile: value => ipcRenderer.invoke('profile:save', value),
+  generate: value => ipcRenderer.invoke('model:generate', value),
+  transcribe: value => ipcRenderer.invoke('audio:transcribe', value),
+  cancel: () => ipcRenderer.invoke('job:cancel'),
+  exportText: value => ipcRenderer.invoke('lyrics:export', value),
+  onProgress: handler => {
+    const listener = (_event, value) => handler(value);
+    ipcRenderer.on('job:progress', listener);
+    return () => ipcRenderer.removeListener('job:progress', listener);
+  },
+});
