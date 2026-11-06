@@ -1,6 +1,8 @@
 # 文档导航
 
-文档版本：0.3 · 更新日期：2026-11-05 · 状态：设计基线，部分技术验证与歌词界面开发预览完成。
+文档版本：0.4 · 更新日期：2026-11-06 · 状态：桌面闭环开发预览与真实全曲导出已验证，歌曲质量和公开发行待验收。
+
+本轮进展：[桌面验收记录](engineering/validation/desktop-2026-11-06.md)；新增[可变校对行与局部重试](adr/009-review-structure-and-local-retry.md)、[字幕输入和恢复](specs/input-recovery.md)。历史验证文档保留当时限制，当前状态优先阅读本轮记录和路线图。
 
 开发进度：已完成 [S0 第一轮部分验证](engineering/validation/s0-2026-11-04.md)和[真实 MV 分离、OCR、注音导出](engineering/validation/s0-2026-11-05.md)。其余文档仍描述目标架构，未因局部引擎可运行而全部标为已实现。
 
@@ -34,6 +36,7 @@
 - [从 MV 到成片的用户流程与页面职责](specs/workflow.md)
 - [素材确认、生成配置与本地任务](specs/generation.md)
 - [逐句校对、媒体预览与导出](specs/review.md)
+- [字幕文件、歌词来源、模型安装与恢复](specs/input-recovery.md)
 - [媒体导入、时间基准与代理预览](specs/media.md)
 - [人声分离、伴奏导入与音轨试听](specs/separation.md)
 - [歌词来源、字幕导入与 UtaTen](specs/lyrics.md)
@@ -74,6 +77,7 @@ Schema 负责结构约束；跨字段、引用完整性、时间范围等语义�
 - [ADR-006：只有视频也是首版入口](adr/006-video-only-entry.md)
 - [ADR-007：多种歌词入口与用户模型配置进入首版](adr/007-lyrics-workspace.md)
 - [ADR-008：演唱时间与字幕提前显示分离](adr/008-subtitle-lead-in.md)
+- [ADR-009：可变校对行与局部候选](adr/009-review-structure-and-local-retry.md)
 
 ## 新文档模板
 

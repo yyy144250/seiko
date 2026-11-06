@@ -25,7 +25,7 @@ def main():
     parser.add_argument("audio", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--model", default="mlx-community/whisper-large-v3-turbo")
-    parser.add_argument("--cache", type=Path, default=Path(".local/models/asr"))
+    parser.add_argument("--cache", type=Path, default=Path(os.environ.get('KANA_MODEL_DIR','.local/models'))/'asr')
     parser.add_argument("--download-model", action="store_true", help="Allow initial model download; inference stays local")
     parser.add_argument("--trim-quiet-edges", action="store_true", help="Experimental: trim only quiet outer edges using audio RMS, retain timeline offsets")
     args = parser.parse_args()

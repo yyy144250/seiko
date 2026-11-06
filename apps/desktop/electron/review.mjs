@@ -26,9 +26,13 @@ export function validateReview(state, input) {
   if (!['ruby','parentheses'].includes(input.mode) || !['original','instrumental'].includes(input.audio)) throw new Error('请选择有效的注音样式和音轨');
   const lead = leadInMs(input.leadInMs);
   if (input.audio==='instrumental' && !generation.artifacts.some(a=>a.name==='instrumental.wav')) throw new Error('这次任务尚未生成伴奏');
-  if (!Array.isArray(input.lines) || input.lines.length !== generation.lines.length) throw new Error('校对行数不匹配');
+  if (!Array.isArray(input.lines) || input.lines.length > 2000) throw new Error('校对最多支持 2000 行');
+  const ids=new Set(), originalIds=new Set(generation.lines.map(l=>l.id));
   const lines = input.lines.map((line,i)=>{
-    if (line.id !== generation.lines[i].id) throw new Error('校对行 ID 不匹配');
+    if (typeof line.id!=='string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(line.id) || ids.has(line.id)) throw new Error('校对行 ID 无效或重复');
+    ids.add(line.id);
+    const sourceIds=line.sourceIds || [line.id];
+    if (!Array.isArray(sourceIds) || !sourceIds.length || sourceIds.length>2000 || new Set(sourceIds).size!==sourceIds.length || sourceIds.some(id=>!originalIds.has(id))) throw new Error('校对行来源无效');
     const surface = cleanText(line.surface, 2000);
     if (!surface.trim() || /[\r\n]/.test(surface)) throw new Error(`第 ${i+1} 行歌词不能为空或换行`);
     for (const time of [line.startUs,line.endUs]) if (time !== null && (!Number.isSafeInteger(time) || Math.abs(time)>86_400_000_000)) throw new Error(`第 ${i+1} 行时间格式不正确`);
@@ -45,7 +49,7 @@ export function validateReview(state, input) {
       if (!/^[\p{Script=Hiragana}\u3099\u309Aー ・]+$/u.test(reading)) throw new Error(`第 ${i+1} 行读音请填写平假名`);
       return {start:r.start,end:r.end,reading};
     });
-    const value={id:line.id,surface,paragraphBreakBefore:!!line.paragraphBreakBefore,readings,startUs:line.startUs,endUs:line.endUs,confirmed:line.confirmed===true};
+    const value={id:line.id,...(line.sourceIds?{sourceIds}:{}),surface,paragraphBreakBefore:!!line.paragraphBreakBefore,readings,startUs:line.startUs,endUs:line.endUs,confirmed:line.confirmed===true};
     // A changed row cannot carry an old confirmation unless the caller explicitly
     // confirms the new values in the same save (the UI clears it on every edit).
     return value;
@@ -71,6 +75,7 @@ export function requireExportable(state,input) {
   requireCurrentGeneration(state,input?.generationId);
   const review=state.review;
   if (!review || input.revision!==review.revision) throw new Error('请先保存当前校对内容');
+  if (!review.lines.length) throw new Error('没有可导出的歌词，请先撤销删句或重新打开原始候选');
   leadInMs(review.leadInMs);
   const invalid=reviewIssues(review,state.video.metadata.durationUs).find(x=>x.messages.length);
   if(invalid) throw new Error('仍有缺失、越界或重叠的时间，请返回校对修正');

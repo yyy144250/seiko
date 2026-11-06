@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import {existsSync} from 'node:fs';
 
 // A dedicated process group also contains FFmpeg started by the Python script.
-export function runPython(root, script, args, signal) {
+export function runPython(root, script, args, signal, {allowNetwork=false}={}) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = spawn(path.join(root, '.venv/bin/python'), [path.join(root, 'scripts', script), ...args], {
-      cwd: root, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
-      env: {...process.env, HF_HUB_OFFLINE: '1', HF_HUB_DISABLE_TELEMETRY: '1'},
+    const worker=path.join(root,'seiko-worker','seiko-worker');
+    const bundled=existsSync(worker);
+    const child = spawn(bundled?worker:path.join(root, '.venv/bin/python'), bundled?[script,...args]:[path.join(root, 'scripts', script), ...args], {
+      cwd: bundled?process.env.KANA_WORK_DIR:root, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
+      env: {...process.env, HF_HUB_OFFLINE: allowNetwork?'0':'1', HF_HUB_DISABLE_TELEMETRY: '1'},
     });
     let stdout = '', stderr = '', stopping = false, killTimer;
     const killGroup = sig => {

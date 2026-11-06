@@ -1,2 +1,4 @@
 import { defineConfig } from 'vite';
-export default defineConfig({base: './', build: {outDir: 'ui'}});
+import {readFileSync} from 'node:fs';
+const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version;
+export default defineConfig({base: './', define:{__APP_VERSION__:JSON.stringify(version)}, build: {outDir: 'ui'}});

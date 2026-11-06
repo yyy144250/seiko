@@ -10,7 +10,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("audio")
     parser.add_argument("output")
-    parser.add_argument("--models", default=".local/models/separator")
+    parser.add_argument("--models", default=str(Path(os.environ.get('KANA_MODEL_DIR','.local/models'))/'separator'))
     parser.add_argument("--model", default="UVR-MDX-NET-Inst_HQ_3.onnx")
     parser.add_argument("--local-only", action="store_true", help="Require installed model and metadata; forbid network access")
     args = parser.parse_args()

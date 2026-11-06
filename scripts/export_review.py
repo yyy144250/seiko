@@ -49,9 +49,12 @@ def build_project(snapshot, directory):
     def provenance(kind, modified):
         return {'kind':kind,'assetId':'review-source','url':None,'providerVersion':'seiko-review-1','modifiedByUser':modified}
     for i,line in enumerate(review['lines']):
-        prior=original[line['id']]
+        source_ids=line.get('sourceIds', [line['id']])
+        if not source_ids or any(identity not in original for identity in source_ids):
+            raise EngineError('INPUT_INVALID', '校对歌词来源已失效')
+        prior=original.get(line['id'], {})
         confirmed=line['confirmed']
-        edited=line['surface']!=prior['surface']
+        edited=line['surface']!=prior.get('surface') or len(source_ids)!=1
         readings=[]
         for j,r in enumerate(line['readings']):
             manual=edited or not any(all(old.get(k)==r[k] for k in ('start','end','reading')) for old in prior.get('readings',[]))

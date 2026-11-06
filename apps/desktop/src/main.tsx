@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
-import type { Candidate, ProfileInput, Workspace, GenerationOptions, Review, ReviewMedia } from './types';
+import type { Candidate, ProfileInput, Workspace, GenerationOptions, Review, ReviewMedia, LocalModels, LyricSearch } from './types';
 import { unwrap } from './types';
 import { MediaStep, ProcessingStep, WorkflowNav, workflowLabels } from './Workflow';
 import type { WorkflowPage } from './Workflow';
@@ -17,7 +17,8 @@ function App() {
   const [workspace, setWorkspace] = useState<Workspace>(empty);
   const [page, setPage] = useState<WorkflowPage | 'settings'>('media');
   const [settingsReturn, setSettingsReturn] = useState<WorkflowPage>('media');
-  const [tab, setTab] = useState<'paste' | 'model' | 'video'>('paste');
+  const [tab, setTab] = useState<'paste' | 'model' | 'video' | 'website'>('paste');
+  const [models,setModels]=useState<LocalModels|null>(null),[search,setSearch]=useState<LyricSearch|null>(null),[sourceUrl,setSourceUrl]=useState('');
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [source, setSource] = useState('paste');
@@ -106,6 +107,12 @@ function App() {
     });
     setBusy(false);
   }
+  async function refineLine(lineId:string){
+    if(!api||!review||reviewDirty||busy)return null;
+    setBusy(true);setError('');
+    try{return await unwrap(api.refineLine({generationId:review.generationId,revision:review.revision,lineId}));}
+    catch(error){fail(error);return null;}finally{setBusy(false);}
+  }
   async function chooseVideo() {
     if (!api) return;
     setChoosingVideo(true);
@@ -166,6 +173,21 @@ function App() {
     if (!api) { file.current?.click(); return; }
     await action(async () => { const value = await unwrap(api.importText()); if (value !== null) {setText(value); setSource('paste');} });
   }
+  async function importSubtitles(){
+    if(!api||busy)return;
+    if(dirty||reviewDirty){setError('请先保存当前歌词和校对，再导入时间轴字幕');return;}
+    await action(async()=>{const data=await unwrap(api.importSubtitles());if(!data)return;setWorkspace(data);setText(data.text);setSource(data.source);setReview(null);setReviewMedia(null);setNotice(data.importedSubtitles?.warning||'字幕已导入');});
+  }
+  async function modelAction(id?:string){
+    if(!api||busy)return;setBusy(true);
+    await action(async()=>{setModels(await unwrap(id?api.installModel({id}):api.listModels()));setNotice(id?'模型已安装，可用于本地处理':'模型状态已刷新');});setBusy(false);
+  }
+  async function lookupLyrics(url?:string){
+    if(!api||busy)return;setBusy(true);const captured=text;
+    await action(async()=>{if(url){const result=await unwrap(api.fetchLyrics({url,text:captured}));setCandidate(result);setCandidateBase(captured);setReplace(false);}
+      else {const value=await unwrap(api.searchLyrics({title}));setSearch(value);if(value.status==='source-unavailable')setNotice('网站暂时不可用，可以切换粘贴歌词或从音轨听写');}});setBusy(false);
+  }
+  async function testProfile(id:string){if(!api||busy)return;setBusy(true);await action(async()=>{const result=await unwrap(api.testProfile({id}));setNotice(result.message);});setBusy(false);}
   async function saveProfile() {
     setSaving(true);
     await action(async () => {
@@ -196,7 +218,7 @@ function App() {
       <div className="brand"><span className="brand-mark">せ</span><div>seiko<small>日语注音字幕工作室</small></div></div>
       <WorkflowNav page={page} hasVideo={Boolean(workspace.video)} canReview={Boolean(workspace.generation?.lines.length)&&workspace.generation?.status!=='running'&&!busy} onNavigate={navigate}/>
       <div className="sidebar-note"><span className="dot"/> 本地工作区<p>从一支 MV，<br/>到能读懂的每一句。</p></div>
-      <div className="build-label">开发预览 0.0.1<br/>生成 → 校对 → 导出</div>
+      <div className="build-label">开发预览 {__APP_VERSION__}<br/>生成 → 校对 → 导出</div>
     </aside>
     <main>
       <header><div className="breadcrumb">工作室 <span>/</span> {page === 'settings' ? '模型设置' : workflowLabels[page]}</div><div className="status">{api ? 'macOS 桌面模式' : '浏览器界面预览'}</div></header>
@@ -207,7 +229,7 @@ function App() {
       {busy && page !== 'processing' && page !== 'lyrics' && <div role="status" className="notice">{progress || '任务处理中…'}<button onClick={()=>action(async()=>{await unwrap(api!.cancel());})}>取消任务</button></div>}
       {page === 'media' ? <MediaStep video={workspace.video} ready={ready} busy={busy || choosingVideo} desktop={Boolean(api)} onChoose={chooseVideo} onInspect={inspectVideo} onContinue={()=>setPage('lyrics')}/>
       : page === 'processing' ? <ProcessingStep video={workspace.video} text={text} lineCount={lines.length} dirty={dirty} busy={busy || choosingVideo} desktop={Boolean(api)} options={generationOptions} onOptions={setGenerationOptions} generation={workspace.generation} onStart={startGeneration} onCancel={()=>action(async()=>{await unwrap(api!.cancel());})} onReveal={()=>action(async()=>{await unwrap(api!.revealGeneration({id:workspace.generation!.id}));})} onSave={save} onInspect={inspectVideo} onLyrics={()=>setPage('lyrics')} onMedia={()=>setPage('media')} onReview={()=>enterReview()}/>
-      : page === 'review' && review ? <ReviewStep review={review} media={reviewMedia} duration={workspace.video!.metadata!.durationUs} busy={busy||saving} dirty={reviewDirty} onChange={setReview} onSave={()=>saveReview()} onContinue={()=>saveReview(true)}/>
+      : page === 'review' && review ? <ReviewStep review={review} media={reviewMedia} duration={workspace.video!.metadata!.durationUs} busy={busy||saving} dirty={reviewDirty} onChange={setReview} onSave={()=>saveReview()} onContinue={()=>saveReview(true)} onRefine={refineLine}/>
       : page === 'export' && review ? <ExportStep review={review} duration={workspace.video!.metadata!.durationUs} busy={busy||saving} dirty={reviewDirty} progress={progress} lastExport={workspace.exportRecord} hasInstrumental={Boolean(reviewMedia?.instrumental)} onChange={setReview} onSave={()=>saveReview()} onExport={exportReview} onReveal={()=>action(async()=>{await unwrap(api!.revealExport());})} onBack={()=>setPage('review')}/>
       : page === 'lyrics' ? <>
         <section className="page-heading"><div><p className="eyebrow">STEP 02 · LYRICS</p><h1>准备这支 MV 的歌词</h1><p>先确定唱的内容，下一步再生成字幕时间、平假名和伴奏。</p></div><button disabled={!ready || saving || !dirty} onClick={save}>{saving ? '保存中…' : dirty ? '保存草稿' : '草稿已保存'}</button></section>
@@ -217,9 +239,9 @@ function App() {
             <label className="label" htmlFor="song-title">歌曲信息 <span>选填</span></label>
             <input id="song-title" placeholder="歌名 / 歌手 / 版本" maxLength={300} value={title} onChange={e => setTitle(e.target.value)}/>
             <div className="tabs" role="tablist" aria-label="歌词来源">
-              {([['paste','粘贴歌词'],['model','模型辅助'],['video','从音轨听写']] as const).map(([id,label]) => <button role="tab" aria-selected={tab===id} className={tab===id?'selected':''} key={id} onClick={() => setTab(id)}>{label}</button>)}
+              {([['paste','粘贴歌词'],['website','查找歌词'],['model','模型辅助'],['video','从音轨听写']] as const).map(([id,label]) => <button role="tab" aria-selected={tab===id} className={tab===id?'selected':''} key={id} onClick={() => setTab(id)}>{label}</button>)}
             </div>
-            {tab === 'paste' && <div className="source-info"><p>每句一行，空行保留为段落。重复副歌会保留。</p><button className="text-button" onClick={importText}>导入 TXT</button><input ref={file} hidden type="file" accept=".txt" onChange={e => action(async () => { const f=e.target.files?.[0]; if(f) {if(f.size>400000) throw new Error('文件过大');setText(await f.text());setSource('paste');} })}/></div>}
+            {tab === 'paste' && <div className="source-info"><p>每句一行，空行保留为段落。重复副歌会保留。</p><button className="text-button" onClick={importText}>导入 TXT</button><button className="text-button" disabled={!api||busy} onClick={importSubtitles}>导入 SRT / LRC / ASS</button><input ref={file} hidden type="file" accept=".txt" onChange={e => action(async () => { const f=e.target.files?.[0]; if(f) {if(f.size>400000) throw new Error('文件过大');setText(await f.text());setSource('paste');} })}/>{workspace.importedSubtitles&&<p className="help">已导入 {workspace.importedSubtitles.format.toUpperCase()} 时间轴。正文保持不变时，生成阶段会直接沿用时间；修改正文后需重新对齐。</p>}</div>}
             {tab === 'model' && <div className="source-box">
               <div className="field-row"><label className="label" htmlFor="text-model">文本模型</label><button className="text-button" onClick={() => navigate('settings')}>配置模型 ↗</button></div>
               <select id="text-model" value={textModel} onChange={e => setTextModel(e.target.value)}><option value="">选择已配置的文本模型</option>{profiles.filter(p=>p.kind==='text').map(p=><option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}</select>
@@ -227,6 +249,7 @@ function App() {
               <p className="help">{selectedTextModel ? `将向 ${new URL(selectedTextModel.baseUrl).host} 发送歌曲信息、要求及下方歌词，不发送视频。` : '文字模型可整理、纠错或提出草稿；识别演唱请使用音频模型。'} 只提供歌名时，返回内容需核实。</p>
               <button className="primary" disabled={busy || !api || !textModel || (!title.trim()&&!text.trim())} onClick={()=>generate('text')}>生成歌词候选</button>
             </div>}
+            {tab==='website'&&<div className="source-box"><p className="help">根据上方歌名查询 UtaTen。先核对歌手和版本，再读取候选。仅发送歌名，不上传视频。</p><button disabled={!api||busy||!title.trim()} onClick={()=>lookupLyrics()}>搜索 UtaTen</button>{search?.status==='no-match'&&<p>未找到匹配，可粘贴歌词或从音轨听写。</p>}{search?.candidates?.map(item=><div className="model-item" key={item.url}><strong>{item.title}</strong><p>{item.artist}</p><button disabled={busy} onClick={()=>lookupLyrics(item.url)}>读取这首歌词</button></div>)}<label className="label" htmlFor="source-url">已有 UtaTen 歌词详情链接</label><input id="source-url" value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} placeholder="https://utaten.com/lyric/…/"/><button disabled={!api||busy||!sourceUrl.trim()} onClick={()=>lookupLyrics(sourceUrl)}>读取链接</button></div>}
             {tab === 'video' && <div className="source-box">
               <p className="help">从当前 MV 的音轨识别歌词，不需要画面字幕。有现成歌词时，可直接粘贴后进入下一步。</p>
               <label className="label" htmlFor="audio-model">识别方式</label><select id="audio-model" value={audioModel} onChange={e=>{setAudioModel(e.target.value);setAllowUpload(false);}}><option value="local">本地识别 · 不上传音频</option>{profiles.filter(p=>p.kind==='audio').map(p=><option key={p.id} value={p.id}>{p.name} · {p.model}</option>)}</select>
@@ -241,7 +264,7 @@ function App() {
             <div className="review-heading"><span className="mini-label">候选与校对</span><h2>{candidate ? '检查模型结果' : '每种来源，都可以修改'}</h2></div>
             {busy && <div className="job-state"><span className="spinner"/><p>{progress || '正在处理…'}</p><button onClick={()=>action(async()=>{await unwrap(api!.cancel());})}>取消任务</button></div>}
             {candidate ? <>
-              <div className="candidate-meta"><span className="badge">未校对</span><span>{candidate.source==='asr'?'音频识别':'文本模型'}</span></div>
+              <div className="candidate-meta"><span className="badge">未校对</span><span>{candidate.source==='asr'?'音频识别':candidate.source==='website'?'网站歌词':'文本模型'}</span></div>{candidate.details.url&&<p className="help">来源：{candidate.details.url}</p>}
               {candidate.details.evidence==='title-only-unverified' && <p className="warning">这份结果仅依据歌曲信息生成，尚无音频或可靠歌词来源佐证。</p>}
               {wrongVideoCandidate && <p className="warning">这份听写未关联到当前 MV。请重新听写，或核对后手动粘贴所需内容。</p>}
               {candidateBase !== null && candidateBase !== text && <p className="warning">正文在任务开始后已变化，应用前请比较当前内容。</p>}
@@ -265,7 +288,7 @@ function App() {
           {form.id && <label className="checkbox"><input type="checkbox" checked={form.clearKey || false} onChange={e=>setForm({...form,clearKey:e.target.checked})}/>清除已保存密钥</label>}
           <div className="form-actions"><button className="primary" disabled={saving || !api || !form.name || !form.baseUrl || !form.model} onClick={saveProfile}>保存模型配置</button>{form.id && <button onClick={()=>setForm({...freshProfile})}>取消编辑</button>}</div>
           <p className="help">保存配置不会发送歌词或视频。调用前会显示发送内容与目标服务。模型接口的真实可用性在实际请求时检查。</p>
-        </section><aside className="review-panel"><span className="mini-label">可用模型</span><h2>本地与自定义服务</h2><div className="model-item"><span className="badge">本地</span><h3>Whisper</h3><p>从视频音轨识别日语<br/>支持已安装的 large-v3 / turbo</p></div>{profiles.map(p=><div className="model-item" key={p.id}><span className="badge">{p.kind==='text'?'文本':'音频'}</span><h3>{p.name}</h3><p>{p.model}<br/>{new URL(p.baseUrl).host}<br/>{p.hasKey?'已保存密钥':'未设置密钥'}</p><button onClick={()=>setForm({id:p.id,name:p.name,baseUrl:p.baseUrl,model:p.model,kind:p.kind,apiKey:''})}>编辑配置</button></div>)}<div className="next-step"><strong>歌词、读音和时间各有来源</strong><p>文字模型的结果会标为待核实；音频模型的时间也需校对。配置一个模型不会改变已经保存的歌词。</p></div></aside></div>
+        </section><aside className="review-panel"><span className="mini-label">可用模型</span><h2>本地与自定义服务</h2><div className="model-item"><span className="badge">本地</span><h3>Whisper</h3><p>从视频音轨识别日语<br/>支持已安装的 large-v3 / turbo</p></div>{profiles.map(p=><div className="model-item" key={p.id}><span className="badge">{p.kind==='text'?'文本':'音频'}</span><h3>{p.name}</h3><p>{p.model}<br/>{new URL(p.baseUrl).host}<br/>{p.hasKey?'已保存密钥':'未设置密钥'}</p><button onClick={()=>setForm({id:p.id,name:p.name,baseUrl:p.baseUrl,model:p.model,kind:p.kind,apiKey:''})}>编辑配置</button><button disabled={busy} onClick={()=>testProfile(p.id)}>测试连接</button><p className="help">发送固定测试文字或一秒静音，可能产生少量服务费用。</p></div>)}<div className="next-step"><strong>本地模型管理</strong><p><button disabled={busy||!api} onClick={()=>action(async()=>{const info=await unwrap(api!.cacheInfo());setNotice(`可清理临时缓存 ${(info.bytes/1024**2).toFixed(1)} MB`);})}>查看临时缓存</button><button disabled={busy||!api} onClick={()=>action(async()=>{const info=await unwrap(api!.clearCache());if(info.cleared)setNotice(`已清理 ${(info.bytes/1024**2).toFixed(1)} MB 临时文件`);})}>清理临时缓存</button></p><p>安装只下载模型，不上传歌词或视频。可随时取消，重试会沿用已下载缓存。</p><button disabled={busy||!api} onClick={()=>modelAction()}>检查已安装模型</button>{models&&<><p>模型缓存 {(models.bytes/1024**3).toFixed(2)} GB</p>{models.models.map(m=><div className="model-item" key={m.id}><strong>{m.name}</strong><p>{m.installed?'已安装':'未安装'}</p><button disabled={busy||m.installed} onClick={()=>modelAction(m.id)}>{m.installed?'已可使用':'下载并安装'}</button></div>)}</>}</div><div className="next-step"><strong>歌词、读音和时间各有来源</strong><p>文字模型的结果会标为待核实；音频模型的时间也需校对。配置一个模型不会改变已经保存的歌词。</p></div></aside></div>
       </>}
     </main>
   </div>;

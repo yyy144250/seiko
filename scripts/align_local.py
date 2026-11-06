@@ -20,7 +20,7 @@ def main():
     parser.add_argument("lyrics", type=Path, help="TXT or ASR/source JSON candidate")
     parser.add_argument("output", type=Path)
     parser.add_argument("--model", default="mlx-community/whisper-large-v3-turbo")
-    parser.add_argument("--cache", type=Path, default=Path(".local/models/asr"))
+    parser.add_argument("--cache", type=Path, default=Path(os.environ.get('KANA_MODEL_DIR','.local/models'))/'asr')
     parser.add_argument("--asr-windows", action="store_true", help="Constrain each line to its ASR audio window; not standalone global alignment")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)

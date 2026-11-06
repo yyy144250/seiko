@@ -1,6 +1,9 @@
 .review-workspace{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(340px,1fr);gap:22px;align-items:start}
 .video-stage{position:relative;background:#111;border-radius:8px;overflow:hidden}
 .video-stage video{width:100%;display:block;max-height:380px}
+.video-stage{min-height:180px;aspect-ratio:16/9}
+.video-stage video{height:100%;object-fit:contain}
+.video-loading{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:#fff;background:#1119;font-size:13px}
 .subtitle-overlay{position:absolute;bottom:55px;left:5%;right:5%;text-align:center;color:white;font-size:18px;line-height:2;pointer-events:none;text-shadow:0 1px 3px #000,1px 0 2px #000,-1px 0 2px #000}
 .subtitle-overlay rt{font-size:10px}
 .review-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0}

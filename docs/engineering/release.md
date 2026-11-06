@@ -2,6 +2,51 @@
 
 状态：设计基线 · 更新：2026-11-04 · 关联：[ADR-005](../adr/005-macos-distribution.md)。
 
+## GitHub 版本发布（2026-11-06）
+
+当前按用户决定采用 GitHub Releases 分发开发包，不将 Developer ID 和公证作为开发版发布的前置条件。仓库保持私有；有仓库权限的账号可下载 Release 资产。macOS 对网络下载应用的系统检查仍然存在，发布说明明确标注未公证。
+
+根目录 `VERSION` 是版本号事实源，格式为 `MAJOR.MINOR.PATCH`。`scripts/version.py` 同步 Electron package/lockfile、Python 项目和引擎版本，界面从 package.json 读取版本。GitHub 开发预览使用 prerelease 标记；数字版本本身可用于 macOS 两个 Bundle 版本字段。
+
+每个版本对应固定 Git 标签和源码提交，安装包名包含版本与架构。修复递增 PATCH、功能递增 MINOR、不兼容大改递增 MAJOR；不替换已发布版本的同名安装包。`release.json` 和 `SHA256SUMS.txt` 记录源提交与产物摘要。应用中也包含 build.json，供后续定位当前安装的是哪个构建。
+
+```sh
+# 编辑 VERSION 后同步，完成测试并提交全部代码和文档。
+.venv/bin/python scripts/version.py
+.venv/bin/python scripts/version.py --check
+
+# 从已提交且干净的源码构建，打包器拒绝陈旧的 worker。
+.venv/bin/python scripts/build_engine.py --desktop
+.venv/bin/python scripts/audit_bundle.py dist/seiko-worker
+.venv/bin/python scripts/package_desktop.py --release --dmg --output dist/releases/v0.1.0/seiko.app
+
+# 确认本地构建后推送对应代码与版本标签。
+git tag -a v0.1.0 -m 'seiko v0.1.0'
+git push origin main
+git push origin v0.1.0
+.venv/bin/python scripts/publish_release.py dist/releases/v0.1.0 --repo yyy144250/seiko --notes docs/releases/v0.1.0.md
+```
+
+发布脚本先建立草稿、上传 DMG/ZIP/manifest/校验清单，再核对 GitHub 返回的每个资产字节数和 SHA-256，通过后发布 prerelease。失败保留草稿，不暴露不完整下载；重试前检查已有草稿，不通过覆盖资产改变历史版本。大文件只作为 Release 附件上传，Git 仅保存源码、文档与小型资源。
+
+首版说明见 [v0.1.0](../releases/v0.1.0.md)。运行环境、模型权重和项目格式拥有独立的兼容约束，应用版本递增不自动意味着项目格式需要迁移。
+
+## 2026-11-06 开发包
+
+已增加完整桌面 Worker 打包入口，包含媒体探测、词典、分离、MLX 听写/对齐、局部候选、导出、歌词来源和模型管理。打包版从 `Contents/Resources/seiko-worker` 解析引擎，不依赖源码 `.venv`；用户数据写入 `~/Library/Application Support/seiko`，模型单独下载。
+
+```sh
+.venv/bin/python scripts/build_engine.py --desktop
+.venv/bin/python scripts/audit_bundle.py dist/seiko-worker
+.venv/bin/python scripts/package_desktop.py --output dist/seiko-macos/seiko.app --dmg
+```
+
+输出目录必须未存在；命令生成应用、ZIP 和可选 DMG。默认本机 ad-hoc 签名。`--identity` 和 `--notary-profile` 提供签名/公证执行入口，但当前机器没有有效签名身份，尚未做正式发行验证。不要把开发包称为已公证发行版。
+
+当前包不自动搬迁开发工作区的加密密钥，避免因应用身份不同使旧配置损坏。可继续使用开发版工作区；正式项目迁移和签名后的密钥兼容需独立验收。v0.1 更新仍采用手动下载并替换应用，用户数据独立保留。
+
+已实际发现并修复 PyInstaller 对 SciPy 1.18 的动态模块、Whisper tokenizer 文件和 torchvision 0.29 的 `_C_stable` 原生库遗漏；包内实际词典、单句 MLX 推理、四秒分离和六秒 MP4 导出已执行。322 个 Mach-O 的静态审计未发现构建机路径依赖或无效签名；这不替代干净 Mac 验证。完整包约 1.5 GB（不含模型），后续可缩减依赖。
+
 ## 1. 首个目标
 
 Apple Silicon arm64，建议 macOS 14 起验证。系统最低版本由 Electron、Python、PyTorch/ONNX、FFmpeg 和字体原生依赖的交集决定；验证完成前这只是目标基线。Intel 独立构建后再评估，不通过 Universal 包名宣称已支持。

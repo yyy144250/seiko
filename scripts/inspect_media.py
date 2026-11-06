@@ -23,8 +23,11 @@ def inspect(path):
     }
 
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('video', type=Path)
     args = parser.parse_args()
     print(json.dumps(inspect(args.video)))
+
+
+if __name__ == "__main__":main()

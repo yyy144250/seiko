@@ -1,4 +1,4 @@
-import { access, readFile, writeFile, mkdir, rename, stat } from 'node:fs/promises';
+import { access, readFile, writeFile, mkdir, rename, stat, copyFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -14,15 +14,43 @@ export function generationOptions(value) {
 export function sameGenerationInput(result, video, text) {
   return Boolean(result && video && result.videoId === video.id && result.textDigest === textDigest(cleanText(text)));
 }
-async function hashFile(file) {
+export async function hashFile(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest('hex');
 }
 
+async function verifiedStems(directory, video, modelHash) {
+  const report=JSON.parse(await readFile(path.join(directory,'report.json'),'utf8'));
+  if(report.model!==separatorModel || report.modelFiles?.[separatorModel]!==modelHash) throw new Error('模型版本不同');
+  for(const name of ['instrumental.wav','vocals.wav']) {
+    const asset=report.artifacts.find(a=>a.file===name);
+    if(!asset || Math.abs(asset.samples/asset.sampleRate*1e6-video.metadata.durationUs)>50000 || !asset.channels || await hashFile(path.join(directory,name))!==asset.sha256) throw new Error('缓存校验失败');
+  }
+}
+// Reuse only verified outputs for the same source and model. Never use lyrics in
+// the separation key: correcting a line must not recompute a four-minute stem.
+async function reuseStems(storage, directory, video, signal, modelHash) {
+  const entries=await readdir(path.join(storage,'generations'),{withFileTypes:true});
+  for(const entry of entries.reverse()) {
+    signal.throwIfAborted();
+    const previous=path.join(storage,'generations',entry.name);
+    if(!entry.isDirectory() || previous===directory)continue;
+    try {
+      const result=JSON.parse(await readFile(path.join(previous,'result.json'),'utf8'));
+      if(result.videoSha256!==video.metadata.sha256 || result.phases.find(p=>p.id==='separation')?.status!=='succeeded')continue;
+      const source=path.join(previous,'stems');await verifiedStems(source,video,modelHash);
+      const target=path.join(directory,'stems');await mkdir(target,{recursive:true});
+      for(const name of ['instrumental.wav','vocals.wav','report.json'])await copyFile(path.join(source,name),path.join(target,name));
+      return result.id;
+    } catch(error) { if(signal.aborted)throw error; }
+  }
+  return null;
+}
+
 // Orchestration owns status and never edits the user's accepted lyric draft.
 // Persist after each phase so completed work remains visible on partial failure.
-export async function generateArtifacts({root, storage, video, text, options, signal, runPython, publish}) {
+export async function generateArtifacts({root, storage, video, text, options, signal, runPython, publish, importedCues}) {
   options = generationOptions(options);
   text = cleanText(text);
   const lines = lyricLines(text);
@@ -36,8 +64,8 @@ export async function generateArtifacts({root, storage, video, text, options, si
     directory, lines, phases: [
       {id: 'media', label: '检查素材', status: 'pending'},
       {id: 'readings', label: '生成平假名', status: 'pending'},
-      {id: 'separation', label: '准备音轨', status: options.audio === 'original' && !options.align ? 'skipped' : 'pending'},
-      {id: 'alignment', label: '对齐演唱时间', status: options.align ? 'pending' : 'skipped'},
+      {id: 'separation', label: '准备音轨', status: options.audio === 'original' && (!options.align || importedCues) ? 'skipped' : 'pending'},
+      {id: 'alignment', label: importedCues?'使用导入时间轴':'对齐演唱时间', status: options.align || importedCues ? 'pending' : 'skipped'},
     ], artifacts: []};
   const commit = async () => {
     const temp = path.join(directory, 'result.tmp');
@@ -75,10 +103,18 @@ export async function generateArtifacts({root, storage, video, text, options, si
     const prepared = path.join(directory, 'prepared');
     let analysisAudio;
     await phase(2, async () => {
+      if(options.audio==='separate') {
+        const modelPath=path.join(process.env.KANA_MODEL_DIR || path.join(root,'.local/models'),'separator',separatorModel);
+        try {
+          const reused=await reuseStems(storage,directory,video,signal,await hashFile(modelPath));
+          if(reused){result.phases[2].message='已校验并复用现有伴奏与人声';result.reusedSeparationFrom=reused;
+            result.artifacts=['instrumental.wav','vocals.wav'].map(file=>({name:file,relativePath:`stems/${file}`}));analysisAudio=path.join(directory,'stems/vocals.wav');return;}
+        } catch(error) {if(signal.aborted)throw error;}
+      }
       await runPython('prepare_audio.py', [video.path, prepared], signal);
       analysisAudio = path.join(prepared, 'audio.wav');
       if (options.audio === 'original') { result.phases[2].message = '保留原声，已准备对齐音轨'; return; }
-      try { await access(path.join(root, '.local/models/separator', separatorModel)); }
+      try { await access(path.join(process.env.KANA_MODEL_DIR || path.join(root,'.local/models'), 'separator', separatorModel)); }
       catch { throw new Error('本地伴奏分离模型尚未安装，请安装模型或选择保留原声'); }
       const stems = path.join(directory, 'stems');
       await runPython('separate_local.py', [path.join(prepared, 'normalized.wav'), stems, '--local-only'], signal);
@@ -93,6 +129,13 @@ export async function generateArtifacts({root, storage, video, text, options, si
       analysisAudio = path.join(stems, 'vocals.wav');
     });
     await phase(3, async () => {
+      if(importedCues) {
+        if(importedCues.length!==lines.length || importedCues.some((c,i)=>c.surface!==lines[i].surface)) throw new Error('导入字幕已与正文不一致，请重新导入或使用演唱对齐');
+        let previous=0;
+        result.lines=result.lines.map((line,i)=>{const cue=importedCues[i];const valid=Number.isSafeInteger(cue.startUs)&&Number.isSafeInteger(cue.endUs)&&cue.startUs>=previous&&cue.startUs<cue.endUs&&cue.endUs<=video.metadata.durationUs;previous=cue.endUs;
+          if(!valid)throw new Error('导入字幕时间越界或重叠');return {...line,timing:{startUs:cue.startUs,endUs:cue.endUs,valid:true,issues:['imported-timing-needs-review']}};});
+        result.phases[3].status='needs-review';result.phases[3].message='保留文件时间轴，已跳过模型对齐';return;
+      }
       if (!analysisAudio) throw new Error('缺少分析音轨，请重新生成');
       const aligned = path.join(directory, 'alignment');
       await runPython('align_local.py', [analysisAudio, path.join(directory, 'lyrics.json'), aligned, '--model', options.model], signal);

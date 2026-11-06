@@ -59,3 +59,24 @@ test('changed media blocks computation and abort never publishes successful comp
 test('generation options reject unsupported models and audio modes', () => {
   assert.throws(()=>generationOptions({align:true,audio:'upload',model:'untrusted'}));
 });
+test('imported cue times bypass alignment without dropping repeated occurrences',async()=>{
+  const input=await fixture();
+  const importedCues=[{surface:'今日は晴れ',startUs:0,endUs:1000000},{surface:'今日は晴れ',startUs:2000000,endUs:3000000}];
+  const result=await generateArtifacts({...input,importedCues,runPython:readings});
+  assert.equal(result.phases[3].status,'needs-review');assert.equal(result.lines[1].timing.startUs,2000000);
+});
+test('correcting lyrics reuses verified stems, while corrupt stems force recomputation',async()=>{
+  const input=await fixture();input.options.audio='separate';
+  const model='UVR-MDX-NET-Inst_HQ_3.onnx',hash=value=>createHash('sha256').update(value).digest('hex');
+  await mkdir(path.join(input.root,'.local/models/separator'),{recursive:true});await writeFile(path.join(input.root,'.local/models/separator',model),'model');
+  const previous=path.join(input.storage,'generations/previous');await mkdir(path.join(previous,'stems'),{recursive:true});
+  const assets=[];for(const name of ['instrumental.wav','vocals.wav']){await writeFile(path.join(previous,'stems',name),'audio');assets.push({file:name,sha256:hash('audio'),samples:240000,sampleRate:48000,channels:2});}
+  await writeFile(path.join(previous,'stems/report.json'),JSON.stringify({model,modelFiles:{[model]:hash('model')},artifacts:assets}));
+  await writeFile(path.join(previous,'result.json'),JSON.stringify({id:'previous',videoSha256:input.video.metadata.sha256,phases:[{id:'separation',status:'succeeded'}]}));
+  const result=await generateArtifacts({...input,text:'明日は晴れ',runPython:readings});assert.equal(result.reusedSeparationFrom,'previous');assert.equal(result.artifacts.length,2);
+  await writeFile(path.join(previous,'stems/vocals.wav'),'corrupt');
+  await writeFile(path.join(result.directory,'stems/vocals.wav'),'corrupt');
+  let prepared=false;
+  const failed=await generateArtifacts({...input,runPython:async(script,args)=>{if(script==='generate_readings.py')return readings(script,args);prepared=true;throw new Error('recompute reached');}});
+  assert.equal(prepared,true);assert.equal(failed.reusedSeparationFrom,undefined);
+});
