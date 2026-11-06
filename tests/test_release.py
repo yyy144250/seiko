@@ -7,6 +7,7 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from version import synchronize, release_version
 from build_metadata import worker_source_digest, verify_worker, sha256
+from publish_release import select_draft
 
 
 def fixture(tmp_path):
@@ -47,3 +48,12 @@ def test_worker_manifest_rejects_stale_sources_and_modified_executable(tmp_path)
     manifest['sourceDigest']=worker_source_digest(root);(worker/'build.json').write_text(json.dumps(manifest))
     executable.write_bytes(b'other binary')
     with pytest.raises(ValueError,match='executable changed'):verify_worker(worker,root)
+
+
+def test_release_lookup_selects_only_the_exact_draft_tag():
+    releases=[{'id':1,'tag_name':'v0.1.0','draft':False},
+              {'id':2,'tag_name':'v0.2.0','draft':True},
+              {'id':3,'tag_name':'v0.1.0','draft':True}]
+    assert select_draft(releases,'v0.1.0')['id']==3
+    with pytest.raises(ValueError):select_draft(releases,'v0.3.0')
+    with pytest.raises(ValueError):select_draft(releases+[releases[-1]],'v0.1.0')

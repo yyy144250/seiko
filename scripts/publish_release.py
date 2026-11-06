@@ -14,6 +14,12 @@ def gh(*args, capture=False):
                           stdout=subprocess.PIPE if capture else None).stdout
 
 
+def select_draft(releases, tag):
+    matches=[release for release in releases if release['tag_name']==tag and release['draft']]
+    if len(matches)!=1:raise ValueError('Expected one matching draft release')
+    return matches[0]
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
@@ -48,7 +54,11 @@ def main():
     gh('release','create',tag,'--repo',args.repo,'--verify-tag','--draft','--prerelease',
        '--title',f'seiko {tag} · macOS Apple Silicon 开发版','--notes-file',str(notes))
     gh('release','upload',tag,*map(str,files),'--repo',args.repo)
-    release=json.loads(gh('api',f'repos/{args.repo}/releases/tags/{tag}',capture=True))
+    # GitHub's tag endpoint can return 404 for an existing draft; resolve the
+    # newly created draft through the authenticated release list instead.
+    pages=json.loads(gh('api',f'repos/{args.repo}/releases?per_page=100','--paginate','--slurp',capture=True))
+    draft=select_draft([release for page in pages for release in page],tag)
+    release=json.loads(gh('api',f'repos/{args.repo}/releases/{draft["id"]}',capture=True))
     uploaded={asset['name']:asset for asset in release['assets']}
     if set(uploaded)!={file.name for file in files}:raise ValueError('Unexpected remote asset list; draft retained')
     for file in files:
